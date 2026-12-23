@@ -47,6 +47,8 @@ button:disabled{opacity:.45;cursor:default}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0;min-height:38px;font-weight:600}
 .seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+.pick{display:flex;gap:6px;align-items:baseline;width:100%;text-align:left;margin-top:4px;font-weight:500;line-height:1.35;padding:6px 8px}
+.tag{flex:none;font-size:11px;font-weight:700;color:var(--acc);background:var(--soft);border-radius:5px;padding:1px 5px}
 .del{min-height:32px;font-size:12.5px;padding:0 9px;font-weight:600}
 .total{border-top:2px solid var(--ink);margin-top:14px;padding-top:10px;font-size:15px}
 .total b{font-size:22px}
@@ -75,8 +77,8 @@ small{color:var(--mute)}
   </div>
   <aside>
     <h2>1. 현장 찾기</h2>
-    <form id="findForm" class="row"><input id="addr" placeholder="예: 충남 아산시 도고면 오암리 291-1" autocomplete="off"><button type="submit" class="pri" id="findBtn" disabled>찾기</button></form>
-    <div class="hint" id="findMsg">시·군·구부터 넣으면 정확합니다 (예: 부산 강서구 녹산동 172-10)</div>
+    <form id="findForm" class="row"><input id="addr" placeholder="예: 월촌리 2038-1 · 녹산산업중로 333 · ○○공장" autocomplete="off"><button type="submit" class="pri" id="findBtn" disabled>찾기</button></form>
+    <div class="hint" id="findMsg">지번, 도로명 주소, 건물·회사 이름 무엇이든 넣으세요</div>
 
     <h2>2. 지붕 그리기 <small>지도 왼쪽 위 [+ 지붕 그리기]</small></h2>
     <div class="hint">북쪽이 위입니다. 모듈은 모두 정남향으로 놓이고, 지붕 끝에서 0.5m 안쪽부터 배치합니다. 점은 끌어서 옮길 수 있습니다.</div>
@@ -257,28 +259,53 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     e.preventDefault();
     const q = $('addr').value.trim(); if (!q || !map) return;
     $('findMsg').className = 'hint'; $('findMsg').textContent = '찾는 중…';
-    const go = (lat, lng, label) => {
+    const go = (lat, lng, label, addr) => {
       map.setCenter(new K.LatLng(lat, lng)); map.setLevel(2);
+      $('findMsg').className = 'hint'; $('findMsg').onclick = null;
       $('findMsg').textContent = '찾았습니다: ' + label + ' · 지붕 모서리를 찍어 주세요';
-      if (!$('title').value.trim()) $('title').value = q;
+      // 배치도 도곽 이름: 비어 있거나 전에 자동으로 넣은 값이면 고른 주소(지번)로 바꿈
+      const t = $('title'); if (!t.value.trim() || t.dataset.auto === t.value) { t.value = addr || q; t.dataset.auto = t.value; }
       save();
     };
-    const S = K.services.Status;
-    const choose = (list) => {
-      // 같은 지번이 여러 지역에 있으면 고르게 함
-      if (list.length === 1) return go(list[0].lat, list[0].lng, list[0].label);
-      $('findMsg').className = 'hint';
-      $('findMsg').innerHTML = '같은 이름이 여러 곳에 있습니다. 현장을 골라 주세요:<div class="picks">' + list.slice(0, 10).map((r, i) => `<button type="button" class="del" data-pick="${i}" style="display:block;width:100%;text-align:left;margin-top:4px">${esc(r.label)}</button>`).join('') + '</div>';
-      $('findMsg').onclick = e => { const bt = e.target.closest('[data-pick]'); if (!bt) return; const r = list[+bt.dataset.pick]; $('findMsg').onclick = null; go(r.lat, r.lng, r.label); };
+    const S = K.services.Status, AT = K.services.AnalyzeType ? K.services.AnalyzeType.SIMILAR : 'similar';
+    const asearch = text => new Promise(ok => geocoder.addressSearch(text, (r, st) => ok({ r: r || [], st }), { analyze_type: AT, size: 30 }));
+    const ksearch = text => new Promise(ok => places.keywordSearch(text, (r, st) => ok({ r: r || [], st }), { size: 15 }));
+    const addrItem = r => {
+      const road = r.road_address && r.road_address.address_name, jibun = r.address && r.address.address_name;
+      const main = r.address_type === 'ROAD_ADDR' ? (road || r.address_name) : (jibun || r.address_name);
+      const sub = r.address_type === 'ROAD_ADDR' ? jibun : road;
+      const bld = r.road_address && r.road_address.building_name;
+      return { lat: +r.y, lng: +r.x, tag: r.address_type === 'ROAD_ADDR' ? '도로명' : r.address_type === 'REGION' || r.address_type === 'ROAD' ? '지역' : '지번', label: main + (bld ? ' · ' + bld : '') + (sub ? ' (' + sub + ')' : ''), key: (jibun || r.address_name) };
     };
-    const failMsg = st => { $('findMsg').className = 'hint err'; $('findMsg').textContent = st === S.ERROR ? '카카오 주소 검색이 응답하지 않습니다. 잠시 뒤 다시 해 보거나, 지도를 직접 움직여 현장을 찾아 주세요.' : '주소를 찾지 못했습니다. 시·군·구를 앞에 붙여 보세요 (예: 부산 강서구 녹산동 172-10). 못 찾으면 지도를 직접 움직여 찾아도 됩니다.'; };
-    geocoder.addressSearch(q, (res, st) => {
-      if (st === S.OK && res.length) return choose(res.map(r => ({ lat: +r.y, lng: +r.x, label: r.address_name + (r.road_address && r.road_address.address_name ? ' (' + r.road_address.address_name + ')' : '') })));
-      places.keywordSearch(q, (r2, st2) => {
-        if (st2 === S.OK && r2.length) return choose(r2.map(r => ({ lat: +r.y, lng: +r.x, label: r.place_name + ' · ' + (r.address_name || '') })));
-        failMsg(st === S.ERROR || st2 === S.ERROR ? S.ERROR : st2);
-      });
-    }, { analyze_type: K.services.AnalyzeType ? K.services.AnalyzeType.SIMILAR : 'similar', size: 10 });
+    const placeItem = r => ({ lat: +r.y, lng: +r.x, tag: '장소', label: r.place_name + ' · ' + (r.road_address_name || r.address_name || ''), key: r.address_name || r.place_name });
+    // '월촌리 2038-1'처럼 시·군 없이 적으면: 같은 이름의 동·리를 모두 찾아 그 안에서 번지를 다시 찾음
+    async function byRegion() {
+      const m = q.match(/^(.*?)\s*((?:산\s*)?\d+(?:-\d+)?)\s*(번지)?$/);
+      if (!m || !m[1].trim()) return [];
+      const reg = await asearch(m[1].trim());
+      if (reg.st !== S.OK) return [];
+      const names = [...new Set(reg.r.map(r => r.address_name))].slice(0, 20);
+      const found = await Promise.all(names.map(n => asearch(n + ' ' + m[2].replace(/\s+/g, ''))));
+      return found.flatMap(f => f.st === S.OK ? f.r.map(addrItem) : []);
+    }
+    function showList(list) {
+      if (list.length === 1) return go(list[0].lat, list[0].lng, list[0].label, list[0].key);
+      $('findMsg').className = 'hint';
+      $('findMsg').innerHTML = `${list.length}곳을 찾았습니다. 현장을 골라 주세요:<div class="picks">` + list.map((r, i) => `<button type="button" class="del pick" data-pick="${i}"><span class="tag">${r.tag}</span>${esc(r.label)}</button>`).join('') + '</div>';
+      $('findMsg').onclick = e => { const bt = e.target.closest('[data-pick]'); if (!bt) return; const r = list[+bt.dataset.pick]; go(r.lat, r.lng, r.label, r.key); };
+    }
+    (async () => {
+      // 주소(지번·도로명) · 같은 이름 지역 · 장소(건물명) 를 한꺼번에 찾아 모아 보여 줌
+      const [a, k, reg] = await Promise.all([asearch(q), ksearch(q), byRegion()]);
+      const list = [], seen = new Set();
+      const push = it => { const key = it.tag + '|' + it.label; if (seen.has(key)) return; seen.add(key); list.push(it); };
+      if (a.st === S.OK) a.r.map(addrItem).forEach(push);
+      reg.forEach(push);
+      if (k.st === S.OK) k.r.map(placeItem).forEach(push);
+      if (list.length) return showList(list.slice(0, 30));
+      $('findMsg').className = 'hint err';
+      $('findMsg').textContent = a.st === S.ERROR && k.st === S.ERROR ? '카카오 검색이 응답하지 않습니다. 잠시 뒤 다시 해 보거나, 지도를 직접 움직여 현장을 찾아 주세요.' : '찾은 곳이 없습니다. 시·군·구를 앞에 붙이거나 건물 이름으로 찾아 보세요. 못 찾으면 지도를 직접 움직여 찾아도 됩니다.';
+    })();
   });
 
   // ---------- 그리기 ----------
