@@ -52,6 +52,7 @@ button:disabled{opacity:.45;cursor:default}
 .dimRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.dimRow input{width:72px;min-height:32px;padding:3px 6px}
 .xdel{color:#c01818!important}
 .halfBtn{}.halfBtn.on{background:#f3e8ff!important;color:#7a1fd1!important;border-color:#c9a3f0!important}
+.spanRow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;margin:2px 0 8px}.spanRow .del{min-width:32px;min-height:30px;padding:0 8px}.spanRow b{display:inline-block;min-width:14px;text-align:center}
 .btnRow{display:flex;gap:6px;margin:8px 0}.btnRow .del{flex:1;min-height:36px}.roof .editing{font-size:12px;color:var(--acc);font-weight:700;margin-right:4px}.more{margin-top:6px}.more summary{cursor:pointer;font-size:13px;color:var(--mute);padding:4px 0}.roof:not(.on){padding-top:10px;padding-bottom:10px}.roof .cnt small{font-weight:500}
 .addrTip{background:#fff;border:1px solid #c9ccd6;border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:260px;color:#111}.addrTip small{color:#555}.addrBtns{display:flex;gap:6px;margin-top:6px}.addrTip button{font:inherit;font-size:12px;border:1px solid #c9ccd6;background:#f4f5f8;border-radius:6px;padding:3px 8px;cursor:pointer}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
@@ -72,7 +73,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 18:20</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 18:28</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -105,8 +106,9 @@ small{color:var(--mute)}
     <h2 style="display:flex;align-items:center">2. 지붕 그리기 <button type="button" class="del xdel" id="clearAll" style="margin-left:auto;font-size:13px">모두 삭제</button></h2>
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
+      <li>용마루 [−][+]: 다연동이면 용마루 개수를 늘림 (폭을 같게 나눠 칸마다 용마루)</li>
       <li>ㄱ자 건물: 날개 두 개로 나눠 날개마다 용마루(긴 변 방향)를 따로 두고 배치</li>
-      <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 카드의 [↻ 용마루 방향 바꾸기]로 90° 돌림 · 가운데 ◆ 끌기: 용마루 위치 이동 · 양 끝 ■ 끌기: 용마루 길이 (ㄱ자는 날개마다)</li>
+      <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 카드의 [↻ 용마루 방향 바꾸기]로 90° 돌림 · 가운데 ◆ 끌기: 용마루 위치 이동 · 양 끝 ■ 끌기: 용마루 길이 (ㄱ자·다연동은 용마루마다)</li>
       <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · 오른쪽 위 빨간 ✕: 지붕 지우기</li>
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
       <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
@@ -299,8 +301,10 @@ small{color:var(--mute)}
   }
   function xRange(ms) { let a = Infinity, b = -Infinity; for (const m of ms) for (const p of m) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); } return [a, b];
   }
-  function roofZ(R, slopeDeg, yRidge) {
+  // n > 1: 다연동 (폭을 n칸으로 나눠 칸마다 가운데 용마루, 칸 사이는 골)
+  function roofZ(R, slopeDeg, yRidge, n) {
     const rys = R.map(p => p[1]), r0 = Math.min(...rys), r1 = Math.max(...rys), yr = yRidge == null ? (r0 + r1) / 2 : Math.min(r1, Math.max(r0, yRidge)), ts = Math.tan((slopeDeg || 0) * RAD);
+    if (n > 1) { const sp = (r1 - r0) / n; return y => { const l = Math.min(sp, Math.max(0, (y - r0) - Math.min(n - 1, Math.floor((y - r0) / sp)) * sp)); return Math.min(l, sp - l) * ts; }; }
     return y => y <= yr ? (y - r0) * ts : (yr - r0) * ts - (y - yr) * ts;
   }
   // ---- 인삼밭형: k단 묶음을 25° 그림자 간격으로 ----
@@ -421,6 +425,7 @@ small{color:var(--mute)}
     const edge = opt.edge === '' || opt.edge == null ? 0.5 : +opt.edge;
     const face = facingDeg(poly, opt.type, opt.ridge);
     // 계산 좌표계: 모듈이 바라보는 쪽이 아래(-y)가 되도록 돌림
+    const nSp = Math.max(1, Math.min(12, +opt.spans || 1));
     const rl0 = ridgeLine(poly, opt.ridge, opt.ridgeF), rp = rl0 ? [(rl0[0][0] + rl0[1][0]) / 2, (rl0[0][1] + rl0[1][1]) / 2] : null;
     const tryOne = (fdeg) => {
       const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(R, edge);
@@ -439,10 +444,10 @@ small{color:var(--mute)}
       if (w0 === -Infinity) w0 = null;
       if (opt.type === 'ginseng' && !slab) {
         const auto = opt.rows === 'auto' || opt.rows == null || opt.rows === '';
-        const xs = R.map(p => p[0]), xr = rp ? rot(rp, a)[0] : (Math.max(...xs) + Math.min(...xs)) / 2, zr = Math.max(xr - Math.min(...xs), Math.max(...xs) - xr) * Math.tan(slopeDeg * RAD);
+        const xs = R.map(p => p[0]), xr = rp ? rot(rp, a)[0] : (Math.max(...xs) + Math.min(...xs)) / 2, zr = (nSp > 1 ? (Math.max(...xs) - Math.min(...xs)) / nSp / 2 : Math.max(xr - Math.min(...xs), Math.max(...xs) - xr)) * Math.tan(slopeDeg * RAD);
         const yMin = w0 == null ? null : (w0 - H0) / T25;
         res = auto ? ginsengLayout(P, [2, 3], null, yMin, zr, !!opt.half) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, zr, !!opt.half);
-      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null), w0, !!opt.half);
+      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null, nSp), w0, !!opt.half);
       const xr = xRange(res.port.concat(res.half));
       const shadeLines = (res.groups || []).map(g => ({ a: rot([xr[0], g.yb], deg * RAD), b: rot([xr[1], g.yb], deg * RAD), top: g.top }));
       const back = pts => pts.map(p => rot(p, deg * RAD));
@@ -455,6 +460,7 @@ small{color:var(--mute)}
     const B = tryOne(face), S = opt.orient === 'building' || Math.abs(off) < 0.5 ? B : tryOne(-90);
     // 자동: 건물 정렬과 진남향을 매수로 비교. 단, 용마루 기준 방향이 남에서 45° 넘게 돌아가면(동·서향) 용마루 기준을 따름
     let pick = opt.orient === 'south' ? S : opt.orient === 'building' ? B : (Math.abs(off) > 45 ? B : (B.modules.length >= S.modules.length ? B : S));
+    if (nSp > 1) pick.spanRidges = Array.from({ length: nSp }, (_, k) => ridgeLine(poly, opt.ridge, (k + 0.5) / nSp)).filter(Boolean);
     pick = Object.assign({}, pick, { buildingDeg: off, countSouth: S.modules.length, countBuilding: B.modules.length, chosen: pick === S && pick !== B ? 'south' : 'building', ridge: ridgeDeg(poly, opt.ridge), type: opt.type });
     return pick;
   }
@@ -541,7 +547,7 @@ small{color:var(--mute)}
     const wings = splitL(poly); if (!wings) return null;
     const ys = wings.map(w => w.reduce((s, p) => s + p[1], 0) / w.length), order = [0, 1].sort((i, j) => ys[i] - ys[j]);
     const shade = (opt.shade || []).slice(), parts = [];
-    for (const i of order) { const g = (opt.rg || {})[i] || {}; const r = layoutRoof(wings[i], Object.assign({}, opt, { shade, ridge: 'long', ridgeF: g.f })); parts[i] = r; shade.push(...(r.shadeLines || [])); }
+    for (const i of order) { const g = (opt.rg || {})[i] || {}; const r = layoutRoof(wings[i], Object.assign({}, opt, { shade, ridge: 'long', ridgeF: g.f, spans: g.n || 1 })); parts[i] = r; shade.push(...(r.shadeLines || [])); }
     const mods = [].concat(...parts.map(r => r.modules)), groups = [].concat(...parts.map(r => r.groups || []));
     return { type: 'L', types: parts.map(r => r.type), wings, parts, modules: mods, inner: parts[0].inner, inners: parts.map(r => r.inner), ridges: ridgesL(wings, opt.rg || {}), groups,
       hmax: Math.max(...parts.map(r => r.hmax || 0)), half: parts.reduce((s, r) => s + r.half, 0), port: parts.reduce((s, r) => s + r.port, 0), shadeLines: [].concat(...parts.map(r => r.shadeLines || [])), shaded: parts.some(r => r.shaded) };
@@ -841,7 +847,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
-    const lopt = { rg: r.rg || {}, half: !!r.half, shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF };
+    const lopt = { spans: r.spans || 1, sr: r.sr || {}, rg: r.rg || {}, half: !!r.half, shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF };
     // ㄱ자 건물은 날개 두 개로 나눠 용마루를 따로 (끄면 한 지붕으로)
     const res = (r.lsplit !== false && G.layoutRoofL(xy, lopt)) || G.layoutRoof(xy, lopt);
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
@@ -879,6 +885,26 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     r.rg = r.rg || {};
     r.shapes.ridgeL = [];
     rset.forEach(({ poly, which, i }) => {
+      const nS = single ? (r.spans || 1) : ((r.rg[i] || {}).n || 1);
+      if (nS > 1) {
+        // 다연동: 용마루마다 양 끝 ■로 길이 조절
+        const A = G.ridgeLine(poly, which, 0.5, 0, 1), ax = A[1][0] - A[0][0], ay = A[1][1] - A[0][1], L2 = ax * ax + ay * ay || 1;
+        const tOf = q => ((q[0] - A[0][0]) * ax + (q[1] - A[0][1]) * ay) / L2;
+        spanLines(r, poly, which, i, single).forEach((l, k) => {
+          r.shapes.ridgeL.push(new K.Polyline({ map, path: l.map(LL), strokeWeight: on ? 4 : 3, strokeColor: '#00e5ff', strokeOpacity: .95, strokeStyle: 'longdash', zIndex: 4 }));
+          if (!on) return;
+          [0, 1].forEach(e => {
+            const em = new K.Marker({ map, position: LL(l[e]), image: ridgeEndImg(), draggable: true, zIndex: 7, title: '끌어서 용마루 길이 조절' });
+            K.event.addListener(em, 'dragend', () => {
+              const q = em.getPosition(), t = Math.round(Math.max(-0.6, Math.min(1.6, tOf(P.toXY(q.getLat(), q.getLng())))) * 1000) / 1000;
+              const box = single ? (r.sr = r.sr || {}) : ((r.rg[i] = r.rg[i] || {}).sr = r.rg[i].sr || {});
+              box[k] = Object.assign({}, box[k] || {}, { [e ? 't1' : 't0']: t }); drawAll(); renderList(); save();
+            });
+            r.shapes.markers.push(em);
+          });
+        });
+        return;
+      }
       const g = single ? { f: r.ridgeF, t0: (r.rg[0] || {}).t0, t1: (r.rg[0] || {}).t1 } : (r.rg[i] || {});
       const rl = single ? G.ridgeLine(poly, which, g.f, g.t0, g.t1) : res.ridges[i]; if (!rl) return;
       const line = new K.Polyline({ map, path: rl.map(LL), strokeWeight: on ? 4 : 3, strokeColor: '#00e5ff', strokeOpacity: .95, strokeStyle: 'longdash', zIndex: 4 });
@@ -997,6 +1023,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     r.ridgeF = '';
   }
   const openMore = new Set();
+  // 다연동 용마루 선들 (칸마다 가운데, 끝은 사용자가 조절한 길이)
+  function spanLines(r, poly, which, i, single) {
+    const n = single ? (r.spans || 1) : (((r.rg || {})[i] || {}).n || 1), sr = (single ? r.sr : ((r.rg || {})[i] || {}).sr) || {};
+    return Array.from({ length: n }, (_, k) => G.ridgeLine(poly, which, (k + 0.5) / n, (sr[k] || {}).t0, (sr[k] || {}).t1)).filter(Boolean);
+  }
+  // 출력용 용마루 선 전부
+  function ridgeLinesOf(r, xy) {
+    const R = r.result || {}, g0 = (r.rg || {})[0] || {};
+    if (R.ridges) return R.ridges.map((l, i) => ((r.rg || {})[i] || {}).n > 1 ? spanLines(r, R.wings[i], 'long', i, false) : [l]).flat().filter(Boolean);
+    if ((r.spans || 1) > 1) return spanLines(r, xy, r.ridge || 'long', 0, true);
+    const l = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF, g0.t0, g0.t1); return l ? [l] : [];
+  }
   function ginsengNote(x) {
     const g = x.groups || [], c = {}; g.forEach(t => { c[t.k] = (c[t.k] || 0) + 1; });
     return Object.keys(c).sort((a, b) => b - a).map(k => `${k}단 ${c[k]}묶음`).join(' · ') + (x.half ? ` · 반줄 ${x.half}장` : '');
@@ -1014,6 +1052,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       if (!on) return `<div class="roof" data-id="${r.id}">${head}</div>`;
       return `<div class="roof on" data-id="${r.id}">${head}
       <div class="btnRow">${r.type !== 'L' ? `<button type="button" class="del" data-act="ridge">↻ 용마루 돌리기</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
+      ${r.roof !== 'slab' ? `<div class="spanRow">${r.type === 'L' ? [0, 1].map(i => `<span>날개${i + 1} 용마루 <button type="button" class="del" data-span="-1" data-w="${i}">−</button> <b>${(r.rg && r.rg[i] && r.rg[i].n) || 1}</b> <button type="button" class="del" data-span="1" data-w="${i}">+</button></span>`).join('') : `<span>용마루 <button type="button" class="del" data-span="-1">−</button> <b>${r.spans || 1}</b>개 <button type="button" class="del" data-span="1">+</button> <small>${(r.spans || 1) > 1 ? '다연동' : ''}</small></span>`}</div>` : ''}
       <div class="g2">
         <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브</option></select></div>
         ${hasS && r.roof !== 'slab' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="13" value="${esc(r.slope == null ? '' : r.slope)}"></div>` : ''}
@@ -1041,7 +1080,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const gr = e.target.closest('[data-grow]');
     if (gr) { growRoof(r, +gr.dataset.grow); cur = r.id; }
     else if (a && a.dataset.act === 'reset') { r.off = []; }
-    else if (a && a.dataset.act === 'ridge') { r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; r.rg = {}; r.off = []; cur = r.id; }
+    else if (e.target.closest('[data-span]')) { const b = e.target.closest('[data-span]'), d = +b.dataset.span; if (b.dataset.w != null) { r.rg = r.rg || {}; const w = +b.dataset.w; r.rg[w] = Object.assign({}, r.rg[w] || {}, { sr: {}, n: Math.max(1, Math.min(12, ((r.rg[w] || {}).n || 1) + d)) }); } else { r.spans = Math.max(1, Math.min(12, (r.spans || 1) + d)); r.sr = {}; } r.off = []; cur = r.id; }
+    else if (a && a.dataset.act === 'ridge') { r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; r.rg = {}; r.sr = {}; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'half') { r.half = !r.half; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'dims') { const L = +box.querySelector('[data-dim=L]').value, S = +box.querySelector('[data-dim=S]').value; if (!(L > 1 && S > 1)) return; setDims(r, Math.max(L, S), Math.min(L, S)); r.off = []; r.fit = null; cur = r.id; }
     else if (t) { r.type = t.dataset.type; cur = r.id; }
@@ -1066,7 +1106,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', half: !!r.half, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -1104,7 +1144,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     roofs.forEach((r, i) => {
       const xy = r.ll.map(([a, b]) => proj.toXY(a, b));
       g.fillStyle = '#f4f4f6'; path(xy, true); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 3; g.stroke();
-      const rls = (r.result && r.result.ridges) || [G.ridgeLine(xy, r.ridge || 'long', r.ridgeF, ((r.rg || {})[0] || {}).t0, ((r.rg || {})[0] || {}).t1)], rl = rls[0];
+      const rls = ridgeLinesOf(r, xy), rl = rls[0];
       if (rl) { g.setLineDash([24, 10]); g.strokeStyle = '#0090b0'; g.lineWidth = 2; path(rl, false); g.stroke(); g.setLineDash([]); }
       if (r.result.inner && r.result.inner.length) { g.setLineDash([12, 8]); g.strokeStyle = '#888'; g.lineWidth = 1.5; path(r.result.inner, true); g.stroke(); g.setLineDash([]); }
       g.lineWidth = Math.max(1, Math.min(2, s * 0.03));
@@ -1388,7 +1428,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       poly('ROOF', xy, true);
       (res.inners || [res.inner]).forEach(q => q && q.length && poly('EDGE_500', q, true));
       (res.live || []).forEach(m => poly(m.half ? 'MODULE_HALF' : 'MODULE', m.pts, true));
-      ((res.ridges) || [G.ridgeLine(xy, r.ridge || 'long', r.ridgeF, ((r.rg || {})[0] || {}).t0, ((r.rg || {})[0] || {}).t1)]).forEach(l => l && poly('RIDGE', l, false));
+      ridgeLinesOf(r, xy).forEach(l => poly('RIDGE', l, false));
     });
     excls.forEach(e => poly('EXCLUDE', e.ll.map(([a, b]) => P.toXY(a, b)), true));
     if (parcelLL) poly('PARCEL', parcelLL.map(([a, b]) => P.toXY(a, b)), true);
