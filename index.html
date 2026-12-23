@@ -51,6 +51,7 @@ button:disabled{opacity:.45;cursor:default}
 .onSrc{background:#fff0f0!important;color:#c01818!important;border-color:#f2b8b8!important}
 .dimRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.dimRow input{width:72px;min-height:32px;padding:3px 6px}
 .xdel{color:#c01818!important}
+.halfBtn{width:100%;margin:8px 0 2px}.halfBtn.on{background:#f3e8ff!important;color:#7a1fd1!important;border-color:#c9a3f0!important}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
 .roof .cnt b{font-size:16px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -69,7 +70,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:29</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:48</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -102,6 +103,7 @@ small{color:var(--mute)}
     <h2>2. 지붕 그리기</h2>
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
+      <li>ㄱ자 건물: 날개 두 개로 나눠 날개마다 용마루(긴 변 방향)를 따로 두고 배치</li>
       <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 점선을 누르면 90° 돌아감 · 가운데 ◆를 끌면 용마루 위치 이동</li>
       <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · 오른쪽 위 빨간 ✕: 지붕 지우기</li>
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
@@ -119,10 +121,11 @@ small{color:var(--mute)}
     <div class="total" id="total"></div>
 
     <h2>3. 저장</h2>
-    <label for="title">배치도에 들어갈 현장 이름</label>
-    <input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다">
-    <label for="drawer">도면 작성자 (Name)</label>
-    <input id="drawer" placeholder="예: S.W.LIM">
+    <div style="display:grid;gap:8px;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)">
+      <div><label for="title">현장 이름</label><input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다"></div>
+      <div><label for="drawer">작성자</label><input id="drawer" placeholder="예: S.W.LIM"></div>
+    </div>
+    <button type="button" class="pri big" id="sendBtn" hidden style="background:#0a8a3a;border-color:#0a8a3a;margin-bottom:8px">제안서 작성기로 보내기 →</button>
     <button type="button" class="pri big" id="saveBtn" disabled>배치도 저장 (PDF)</button>
     <button type="button" class="out" id="dxfBtn" disabled style="width:100%;margin-top:8px">캐드 도면 저장 (DXF)</button>
     <div class="hint">저장한 PDF를 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</div>
@@ -209,7 +212,7 @@ small{color:var(--mute)}
   //   뒤 묶음 시작 높이를 올려 간격을 줄일 수 있음. 묶음 앞(남쪽)에 반줄을 붙일 수 있음.
   //   z(y): 지붕면 높이 (슬라브 = 0, 경사 지붕 = 용마루까지 오르고 내려감)
   const H0 = 0.8, HMAX = 5.0, T13 = Math.tan(MOD.tilt * RAD), T25 = Math.tan(25 * RAD);
-  function stackLayout(P, z, w0) {
+  function stackLayout(P, z, w0, useHalf) {
     const ys = P.map(p => p[1]), ymin = Math.min(...ys), ymax = Math.max(...ys);
     const xs0 = P.map(p => p[0]), xmin = Math.min(...xs0), xmax = Math.max(...xs0);
     const d1 = depthOf(1), stepY = d1 + MOD.gapY * COS, pitchX = MOD.W + MOD.gapX, HD = HALF.d + MOD.halfGap;
@@ -232,7 +235,7 @@ small{color:var(--mute)}
       // 배치 후보: (i, h) 마다 단수 k별 매수
       const cand = i => {
         const out = [];
-        for (let h = 0; h < 2; h++) {
+        for (let h = 0; h < (useHalf ? 2 : 1); h++) {
           const pb = i + Math.round(h * HD / Q), rows = [];
           let cnt = 0, halfN = 0;
           for (let k = 1; k <= KMAX; k++) {
@@ -302,7 +305,7 @@ small{color:var(--mute)}
   const PITCH = { 2: 7.0, 3: 11.0, 4: 15.0 };
   // 묶음마다 2단/3단을 섞고, 묶음 앞(남쪽)에 반줄을 붙일 수 있음 → 남는 뒤쪽 공간까지 매수 최대로
   //   ks: 쓸 단수 목록, pitchIn: 단수를 고정했을 때 사용자가 넣은 줄 간격
-  function ginsengLayout(P, ks, pitchIn, yMin, zTop) {
+  function ginsengLayout(P, ks, pitchIn, yMin, zTop, useHalf) {
     yMin = yMin == null ? -Infinity : yMin; zTop = zTop || 0;
     if (!Array.isArray(ks)) ks = [ks];
     const ys = P.map(p => p[1]), ymin = Math.min(...ys), ymax = Math.max(...ys);
@@ -313,7 +316,7 @@ small{color:var(--mute)}
       const dk = depthOf(k), pitch = Math.max(dk + 0.1, ks.length === 1 && pitchIn != null && pitchIn !== '' ? +pitchIn : PITCH[k]), gap = pitch - dk;
       opts.push({ k, h: 0, D: dk, gap, pitch });
       // 반줄을 앞에 붙이면 세로 모듈이 그만큼 올라가 그림자도 길어짐
-      opts.push({ k, h: 1, D: dk + HD, gap: gap + HD * T13 / T25, pitch });
+      if (useHalf) opts.push({ k, h: 1, D: dk + HD, gap: gap + HD * T13 / T25, pitch });
     }
     const Q = 0.05, N = Math.max(1, Math.floor((ymax - ymin) / Q) + 1);
     const yAt = i => ymin + i * Q;
@@ -431,8 +434,8 @@ small{color:var(--mute)}
         const auto = opt.rows === 'auto' || opt.rows == null || opt.rows === '';
         const xs = R.map(p => p[0]), xr = rp ? rot(rp, a)[0] : (Math.max(...xs) + Math.min(...xs)) / 2, zr = Math.max(xr - Math.min(...xs), Math.max(...xs) - xr) * Math.tan(slopeDeg * RAD);
         const yMin = w0 == null ? null : (w0 - H0) / T25;
-        res = auto ? ginsengLayout(P, [2, 3], null, yMin, zr) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, zr);
-      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null), w0);
+        res = auto ? ginsengLayout(P, [2, 3], null, yMin, zr, !!opt.half) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, zr, !!opt.half);
+      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null), w0, !!opt.half);
       const xr = xRange(res.port.concat(res.half));
       const shadeLines = (res.groups || []).map(g => ({ a: rot([xr[0], g.yb], deg * RAD), b: rot([xr[1], g.yb], deg * RAD), top: g.top }));
       const back = pts => pts.map(p => rot(p, deg * RAD));
@@ -473,7 +476,50 @@ small{color:var(--mute)}
     return { toXY: (lat, lng) => [(lng - lng0) * kx, (lat - lat0) * ky], toLL: (x, y) => [lat0 + y / ky, lng0 + x / kx] };
   }
 
-  const api = { typeOf, PITCH, ridgeLine, overlaps, inPoly, MOD, HALF, depthOf, shadowOf, inset, layoutRoof, guessType, ridgeDeg, facingDeg, buildingAngle, makeProj, area, bandIv };
+
+  // ---- ㄱ자 건물: 두 날개로 나눠 날개마다 용마루(긴 변 방향, 가운데)를 따로 둠 ----
+  function clipHalf(P, ax, v, keepLess) {   // ax 0:x 1:y, keepLess: 좌표 < v 쪽
+    const out = [], ins = p => keepLess ? p[ax] <= v + 1e-9 : p[ax] >= v - 1e-9;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], ia = ins(a), ib = ins(b);
+      if (ia) out.push(a);
+      if (ia !== ib) { const t = (v - a[ax]) / (b[ax] - a[ax]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return out;
+  }
+  function splitL(poly) {
+    if (!poly || poly.length < 6) return null;
+    const deg = buildingAngle(poly), a = -deg * RAD;
+    let R = poly.map(p => rot(p, a));
+    // 거의 일직선인 점은 빼기
+    const simp = []; for (let i = 0; i < R.length; i++) { const p = R[(i + R.length - 1) % R.length], c = R[i], n = R[(i + 1) % R.length]; const cr = (c[0] - p[0]) * (n[1] - c[1]) - (c[1] - p[1]) * (n[0] - c[0]), l = Math.hypot(c[0] - p[0], c[1] - p[1]) * Math.hypot(n[0] - c[0], n[1] - c[1]); if (Math.abs(cr) > l * 0.05) simp.push(c); }
+    R = simp; if (R.length !== 6) return null;
+    for (let i = 0; i < 6; i++) { const p = R[i], q = R[(i + 1) % 6], ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0]) / RAD) % 90; if (Math.min(ang, 90 - ang) > 6) return null; }
+    const sg = Math.sign(area(R));
+    const refl = R.filter((c, i) => { const p = R[(i + 5) % 6], n = R[(i + 1) % 6]; return Math.sign((c[0] - p[0]) * (n[1] - c[1]) - (c[1] - p[1]) * (n[0] - c[0])) === -sg; });
+    if (refl.length !== 1) return null;
+    const [rx, ry] = refl[0], bbox = P => { const xs = P.map(p => p[0]), ys = P.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+    const rectOf = P => { const [x0, y0, x1, y1] = bbox(P); return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; };
+    const asp = P => { const [x0, y0, x1, y1] = bbox(P), w = x1 - x0, h = y1 - y0; return Math.max(w, h) / Math.max(1e-6, Math.min(w, h)); };
+    const [X0, Y0, X1, Y1] = bbox(R), sw = R.map(p => [p[1], p[0]]);
+    const span = (ax, v) => { const iv = ax === 1 ? scan(R, v) : scan(sw, v); return iv.length ? [Math.min(...iv.map(t => t[0])), Math.max(...iv.map(t => t[1]))] : null; };
+    const pieceX = (xa, xb) => { const sp = span(0, (xa + xb) / 2); return sp && [[xa, sp[0]], [xb, sp[0]], [xb, sp[1]], [xa, sp[1]]]; };
+    const pieceY = (ya, yb) => { const sp = span(1, (ya + yb) / 2); return sp && [[sp[0], ya], [sp[1], ya], [sp[1], yb], [sp[0], yb]]; };
+    const cands = [[pieceX(X0, rx), pieceX(rx, X1)], [pieceY(Y0, ry), pieceY(ry, Y1)]].filter(pr => pr.every(P => P && Math.abs(area(P)) > 4));
+    if (!cands.length) return null;
+    cands.sort((A, B) => Math.min(asp(B[0]), asp(B[1])) - Math.min(asp(A[0]), asp(A[1])));
+    return cands[0].map(P => P.map(p => rot(p, -a)));
+  }
+  function layoutRoofL(poly, opt) {
+    const wings = splitL(poly); if (!wings) return null;
+    const ys = wings.map(w => w.reduce((s, p) => s + p[1], 0) / 4), order = [0, 1].sort((i, j) => ys[i] - ys[j]);
+    const shade = (opt.shade || []).slice(), parts = [];
+    for (const i of order) { const r = layoutRoof(wings[i], Object.assign({}, opt, { shade, ridge: 'long', ridgeF: null })); parts[i] = r; shade.push(...(r.shadeLines || [])); }
+    const mods = [].concat(...parts.map(r => r.modules)), groups = [].concat(...parts.map(r => r.groups || []));
+    return { type: 'L', types: parts.map(r => r.type), wings, parts, modules: mods, inner: parts[0].inner, inners: parts.map(r => r.inner), ridges: wings.map(w => ridgeLine(w, 'long')), groups,
+      hmax: Math.max(...parts.map(r => r.hmax || 0)), half: parts.reduce((s, r) => s + r.half, 0), port: parts.reduce((s, r) => s + r.port, 0), shadeLines: [].concat(...parts.map(r => r.shadeLines || [])), shaded: parts.some(r => r.shaded) };
+  }
+  const api = { splitL, layoutRoofL, typeOf, PITCH, ridgeLine, overlaps, inPoly, MOD, HALF, depthOf, shadowOf, inset, layoutRoof, guessType, ridgeDeg, facingDeg, buildingAngle, makeProj, area, bandIv };
   if (typeof module !== 'undefined') module.exports = api; else root.PVLayout = api;
 })(this);
 </script>
@@ -508,6 +554,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     map = new K.Map($('map'), { center: new K.LatLng(36.5, 127.8), level: 12, mapTypeId: K.MapTypeId.SKYVIEW, disableDoubleClickZoom: true });
     geocoder = new K.services.Geocoder(); places = new K.services.Places();
     $('mapMsg').hidden = true; $('drawBtn').disabled = false; $('exclBtn').disabled = false; $('findBtn').disabled = false;
+    // 제안서 작성기에서 현장 주소를 넘겨 열었으면 바로 찾기
+    setTimeout(() => { const q = new URLSearchParams(location.search).get('q'); if (q && $('addr')) { $('addr').value = q; $('findForm').requestSubmit(); } }, 600);
     K.event.addListener(map, 'click', e => { if (drawing) addPoint(e.latLng); });
     // 빠르게 두 번 찍으면 카카오가 '더블클릭'으로 보고 클릭을 빼먹음 → 더블클릭도 점으로 받음
     K.event.addListener(map, 'dblclick', e => { if (drawing) addPoint(e.latLng); });
@@ -748,7 +796,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
-    const res = G.layoutRoof(xy, { shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF });
+    const lopt = { half: !!r.half, shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF };
+    // ㄱ자 건물은 날개 두 개로 나눠 용마루를 따로 (끄면 한 지붕으로)
+    const res = (r.lsplit !== false && G.layoutRoofL(xy, lopt)) || G.layoutRoof(xy, lopt);
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
     const EX = excls.map(e => { const ex = e.ll.map(([a, b]) => P.toXY(a, b)), m = +e.margin || 0; return m ? G.inset(ex, -m) : ex; }).filter(e => e.length >= 3);
     r.off = r.off || [];
@@ -763,7 +813,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     r.type = res.type; r.result = res; r.count = live.length; r.area = Math.abs(G.area(xy));
     return res;
   }
-  function clearShapes(r) { const s = r.shapes; [s.poly, s.inner, s.ridge, s.ridgeTag, ...s.mods, ...s.markers].forEach(o => o && o.setMap(null)); r.shapes = { poly: null, inner: null, mods: [], markers: [] }; }
+  function clearShapes(r) { const s = r.shapes; [s.poly, s.inner, s.ridge, s.ridgeTag, ...(s.ridgeL || []), ...(s.inners || []), ...s.mods, ...s.markers].forEach(o => o && o.setMap(null)); r.shapes = { poly: null, inner: null, mods: [], markers: [] }; }
   // 남쪽 지붕부터 차례로: 앞 건물 모듈의 그림자를 뒤 건물 배치에 반영
   let shadeSrc = [];
   function drawAll() {
@@ -777,7 +827,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const LL = ([x, y]) => { const [a, b] = P.toLL(x, y); return new K.LatLng(a, b); };
     r.shapes.poly = new K.Polygon({ map, path: r.ll.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: on ? 3 : 2, strokeColor: '#ffd400', strokeOpacity: 1, fillColor: '#ffd400', fillOpacity: .08 });
     K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
-    const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), rl = G.ridgeLine(rxy, r.ridge || 'long', r.ridgeF);
+    const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), rl = res.ridges ? null : G.ridgeLine(rxy, r.ridge || 'long', r.ridgeF);
+    if (res.ridges) { r.shapes.ridgeL = res.ridges.map(l => new K.Polyline({ map, path: l.map(LL), strokeWeight: on ? 4 : 3, strokeColor: '#00e5ff', strokeOpacity: .95, strokeStyle: 'longdash', zIndex: 4 })); }
     if (rl) {
       r.shapes.ridge = new K.Polyline({ map, path: rl.map(LL), strokeWeight: on ? 4 : 3, strokeColor: '#00e5ff', strokeOpacity: .95, strokeStyle: 'longdash', zIndex: 4 });
       // 용마루 선을 누르면 90° 돌림 (위성사진으로 용마루가 다르게 보일 때)
@@ -796,7 +847,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       }
       K.event.addListener(r.shapes.ridge, 'click', () => { if (drawing) return; r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; cur = r.id; drawAll(); renderList(); save(); });
     }
-    if (res.inner && res.inner.length) r.shapes.inner = new K.Polyline({ map, path: [...res.inner, res.inner[0]].map(LL), strokeWeight: 1, strokeColor: '#ffffff', strokeOpacity: .7, strokeStyle: 'shortdash' });
+    if (res.inners) r.shapes.inners = res.inners.filter(q => q && q.length).map(q => new K.Polyline({ map, path: [...q, q[0]].map(LL), strokeWeight: 1, strokeColor: '#ffffff', strokeOpacity: .7, strokeStyle: 'shortdash' }));
+    else if (res.inner && res.inner.length) r.shapes.inner = new K.Polyline({ map, path: [...res.inner, res.inner[0]].map(LL), strokeWeight: 1, strokeColor: '#ffffff', strokeOpacity: .7, strokeStyle: 'shortdash' });
     for (const m of res.modules) {
       if (m.excl) continue;
       const mp = m.off
@@ -895,15 +947,17 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     if (!roofs.length) { box.innerHTML = '<div class="empty">아직 그린 지붕이 없습니다</div>'; }
     else box.innerHTML = roofs.map((r, i) => `<div class="roof${r.id === cur ? ' on' : ''}" data-id="${r.id}">
       <div class="hd"><b>${esc(roofName(r))}</b><span><button type="button" class="del" data-act="sel">${r.id === cur ? '고치는 중' : '고치기'}</button> <button type="button" class="del xdel" data-act="del">삭제</button></span></div>
-      <div class="typeTag ${r.type}">${r.type === 'south' ? '남향형' : '인삼밭형'} <small>${ginsengNote(res(r))}</small></div>
+      <div class="typeTag ${r.type === 'L' ? 'south' : r.type}">${r.type === 'L' ? 'ㄱ자 · ' + res(r).types.map(t => t === 'south' ? '남향형' : '인삼밭형').join(' + ') : r.type === 'south' ? '남향형' : '인삼밭형'} <small>${ginsengNote(res(r))}</small></div>
       <div class="g2" style="margin-top:8px">
         <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브 (평지붕)</option></select></div>
-        ${r.type === 'south' && r.roof !== 'slab' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="13 (기본)" value="${esc(r.slope == null ? '' : r.slope)}"></div>` : ''}
-        ${r.type === 'ginseng' && r.roof !== 'slab' ? `<div><label>단수</label><select data-f="rows">${[['auto', '자동'], ['2', '2단'], ['3', '3단']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? 'auto' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        ${(r.type === 'south' || (r.type === 'L' && (res(r).types || []).includes('south'))) && r.roof !== 'slab' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="13 (기본)" value="${esc(r.slope == null ? '' : r.slope)}"></div>` : ''}
+        ${(r.type === 'ginseng' || (r.type === 'L' && (res(r).types || []).includes('ginseng'))) && r.roof !== 'slab' ? `<div><label>단수</label><select data-f="rows">${[['auto', '자동'], ['2', '2단'], ['3', '3단']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? 'auto' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         ${r.rows && r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.PITCH[+r.rows].toFixed(1)} (기준)" value="${esc(r.pitch || '')}"></div>` : ''}` : ''}
       </div>
       <div class="hint">최고 높이 <b class="${res(r).hmax > 5.0001 ? 'over' : ''}">${(res(r).hmax || 0).toFixed(2)}m</b>${startNote(res(r))}${res(r).shaded ? ' · 앞 건물 그림자 반영' : ''}</div>
       ${r.fit ? `<div class="hint">테두리 ${Math.round(r.fit.from).toLocaleString('ko-KR')}㎡ → ${Math.round(r.fit.to).toLocaleString('ko-KR')}㎡로 줄임${r.fit.arch ? ` (대장 ${Math.round(r.fit.arch).toLocaleString('ko-KR')}㎡` + (r.fit.cut ? `에서 ${Math.round(r.fit.cut * 100)}% 더)` : ')') : r.fit.cut ? ` (${Math.round(r.fit.cut * 100)}%)` : ''}</div>` : ''}
+      ${G.splitL(r.ll.map(([a, b]) => ensureProj().toXY(a, b))) ? `<label class="hint" style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" data-lsplit ${r.lsplit !== false ? 'checked' : ''} style="width:18px;height:18px;min-height:0"> ㄱ자로 보고 날개마다 용마루 따로</label>` : ''}
+      <button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 넣음 ✓ (누르면 빼기)' : '+ 반줄 추가'}</button>
       <div class="hint dimRow">테두리 <input type="number" step="0.1" min="1" data-dim="L" value="${dimsOf(r).L.toFixed(1)}"> × <input type="number" step="0.1" min="1" data-dim="S" value="${dimsOf(r).S.toFixed(1)}"> m <button type="button" class="del" data-act="dims">치수 적용</button></div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">면적 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평) <span style="margin-left:auto">테두리 <button type="button" class="del" data-grow="0.5">+0.5m</button> <button type="button" class="del" data-grow="-0.5">−0.5m</button></span></div>
       ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length ? `<div class="hint">손으로 뺀 모듈 ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length}장 <button type="button" class="del" data-act="reset">다시 모두 넣기</button></div>` : ''}
@@ -911,7 +965,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     $('excls').innerHTML = excls.length ? '<h2 style="margin-top:14px">빼는 영역</h2>' + excls.map((e, i) => `<div class="bld" data-ex="${e.id}"><span><b style="color:#c01818">빼기 ${i + 1}</b></span><span style="display:flex;align-items:center;gap:6px">이격 <input type="number" step="0.1" min="0" data-exm value="${esc(e.margin)}" style="width:70px;min-height:34px;padding:4px 6px">m <button type="button" class="del" data-exdel>삭제</button></span></div>`).join('') + '<div class="hint">벤틸레이터는 이격 1.0m</div>' : '';
     const n = roofs.reduce((s, r) => s + r.count, 0);
     $('total').innerHTML = roofs.length ? `합계 <b>${n.toLocaleString('ko-KR')}</b>장 · <b>${fmtKW(n)}</b>kW <small>(650W × ${n}장)</small>` : '';
-    $('saveBtn').disabled = !n; $('dxfBtn').disabled = !n;
+    $('saveBtn').disabled = !n; $('dxfBtn').disabled = !n; $('sendBtn').disabled = !n;
     srcBtns();
   }
   $('roofs').addEventListener('click', e => {
@@ -920,6 +974,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const gr = e.target.closest('[data-grow]');
     if (gr) { growRoof(r, +gr.dataset.grow); cur = r.id; }
     else if (a && a.dataset.act === 'reset') { r.off = []; }
+    else if (a && a.dataset.act === 'half') { r.half = !r.half; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'dims') { const L = +box.querySelector('[data-dim=L]').value, S = +box.querySelector('[data-dim=S]').value; if (!(L > 1 && S > 1)) return; setDims(r, Math.max(L, S), Math.min(L, S)); r.off = []; r.fit = null; cur = r.id; }
     else if (t) { r.type = t.dataset.type; cur = r.id; }
     else if (a && a.dataset.act === 'del') { if (!confirm('이 지붕을 지울까요?')) return; clearShapes(r); roofs = roofs.filter(x => x !== r); if (cur === r.id) cur = roofs.length ? roofs[roofs.length - 1].id : null; }
@@ -928,6 +983,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     drawAll(); renderList(); save();
   });
   $('roofs').addEventListener('change', e => {
+    if (e.target.matches('[data-lsplit]')) { const r = roofs.find(x => x.id === +e.target.closest('.roof').dataset.id); r.lsplit = e.target.checked; drawAll(); renderList(); save(); return; }
     const f = e.target.dataset.f; if (!f) return; const r = roofs.find(x => x.id === +e.target.closest('.roof').dataset.id);
     r[f] = e.target.value; if (f === 'rows') r.pitch = ''; drawAll(); renderList(); save();
   });
@@ -936,7 +992,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', half: !!r.half, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -974,7 +1030,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     roofs.forEach((r, i) => {
       const xy = r.ll.map(([a, b]) => proj.toXY(a, b));
       g.fillStyle = '#f4f4f6'; path(xy, true); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 3; g.stroke();
-      const rl = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF);
+      const rls = (r.result && r.result.ridges) || [G.ridgeLine(xy, r.ridge || 'long', r.ridgeF)], rl = rls[0];
       if (rl) { g.setLineDash([24, 10]); g.strokeStyle = '#0090b0'; g.lineWidth = 2; path(rl, false); g.stroke(); g.setLineDash([]); }
       if (r.result.inner && r.result.inner.length) { g.setLineDash([12, 8]); g.strokeStyle = '#888'; g.lineWidth = 1.5; path(r.result.inner, true); g.stroke(); g.setLineDash([]); }
       g.lineWidth = Math.max(1, Math.min(2, s * 0.03));
@@ -983,7 +1039,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const cx = xy.reduce((a, p) => a + p[0], 0) / xy.length, top = Math.max(...xy.map(p => p[1]));
       const [lu, lv] = T([cx, top]);
       g.fillStyle = '#000'; g.font = `bold 30px ${F}`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.fillText(`${roofName(r)} · ${r.type === 'south' ? '남향형' : '인삼밭형'}${r.roof === 'slab' ? '(슬라브)' : ''} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
+      g.fillText(`${roofName(r)} · ${r.type === 'L' ? 'ㄱ자' : r.type === 'south' ? '남향형' : '인삼밭형'}${r.roof === 'slab' ? '(슬라브)' : ''} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
     });
     excls.forEach(e => { const xy = e.ll.map(([a, b]) => proj.toXY(a, b)); g.fillStyle = 'rgba(255,45,45,.25)'; g.strokeStyle = '#d01818'; g.lineWidth = 2; path(xy, true); g.fill(); g.stroke(); });
     // 방위표
@@ -1033,7 +1089,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     }
     return null;
   }
-  $('saveBtn').addEventListener('click', async () => {
+  // 도곽 PDF 만들기 (저장·제안서로 보내기 공통)
+  async function buildPdf() {
+    if (!$('drawer').value.trim()) { const v = prompt('작성자 이름을 넣어 주세요 (도곽 Name 칸에 들어갑니다)', ''); if (v == null) return null; $('drawer').value = v.trim(); }
     $('saveMsg').textContent = '배치도를 만드는 중… (위성사진을 받는 데 몇 초 걸립니다)';
     try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
     const { c } = await drawSheetA3(), jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))).arrayBuffer());
@@ -1041,6 +1099,21 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const info = Object.assign({ modules: n, kw: Math.round(n * KW * 100) / 100, watt: G.MOD.watt }, state());
     const bytes = pdfFromJpeg(jpg, c.width, c.height, info);
     const name = ('배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.pdf');
+    return { bytes, name, info };
+  }
+  // 제안서 작성기에서 열었으면: 만든 배치도를 그 창으로 바로 보냄
+  const openerWin = (() => { try { return window.opener && !window.opener.closed ? window.opener : null; } catch (e) { return null; } })();
+  if (openerWin || new URLSearchParams(location.search).get('from') === 'proposal') { const b = $('sendBtn'); if (b) b.hidden = false; }
+  window.addEventListener('message', e => { if (e.data && e.data.type === 'gsLayoutOk') $('saveMsg').textContent = '제안서 작성기에 넣었습니다. 작성기 창에서 확인하세요.'; });
+  $('sendBtn').addEventListener('click', async () => {
+    const w = (() => { try { return window.opener && !window.opener.closed ? window.opener : null; } catch (e) { return null; } })();
+    if (!w) { $('saveMsg').textContent = '제안서 작성기 창을 찾지 못했습니다. 작성기에서 [배치도 만들기 열기]로 다시 열거나, [배치도 저장 (PDF)] 후 끌어다 넣어 주세요.'; return; }
+    const r = await buildPdf(); if (!r) return;
+    w.postMessage({ type: 'gsLayout', pdf: r.bytes, name: r.name, kw: r.info.kw, modules: r.info.modules }, '*');
+    $('saveMsg').textContent = '제안서 작성기로 보냈습니다: ' + r.info.kw + 'kW';
+  });
+  $('saveBtn').addEventListener('click', async () => {
+    const r = await buildPdf(); if (!r) return; const { bytes, name, info } = r;
     const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $('saveMsg').textContent = '저장했습니다: ' + name;
@@ -1238,9 +1311,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     roofs.forEach(r => {
       const res = r.result || {}, xy = r.ll.map(([a, b]) => P.toXY(a, b));
       poly('ROOF', xy, true);
-      if (res.inner && res.inner.length) poly('EDGE_500', res.inner, true);
+      (res.inners || [res.inner]).forEach(q => q && q.length && poly('EDGE_500', q, true));
       (res.live || []).forEach(m => poly(m.half ? 'MODULE_HALF' : 'MODULE', m.pts, true));
-      const rl = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF); if (rl) poly('RIDGE', rl, false);
+      ((res.ridges) || [G.ridgeLine(xy, r.ridge || 'long', r.ridgeF)]).forEach(l => l && poly('RIDGE', l, false));
     });
     excls.forEach(e => poly('EXCLUDE', e.ll.map(([a, b]) => P.toXY(a, b)), true));
     if (parcelLL) poly('PARCEL', parcelLL.map(([a, b]) => P.toXY(a, b)), true);
@@ -1264,6 +1337,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     return out.join('\r\n') + '\r\n';
   }
   $('dxfBtn').addEventListener('click', async () => {
+    if (!$('drawer').value.trim()) { const v = prompt('작성자 이름을 넣어 주세요 (도곽 Name 칸에 들어갑니다)', ''); if (v == null) return; $('drawer').value = v.trim(); }
     const n = roofs.reduce((a, r) => a + r.count, 0); $('saveMsg').textContent = '도면을 만드는 중… (위성사진을 받는 데 몇 초 걸립니다)';
     try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
     const name = '배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + fmtKW(n) + 'kW.dxf';
