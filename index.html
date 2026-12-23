@@ -64,7 +64,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 14:55</small></h1><p>지번을 찾고 지붕 테두리를 찍으면 모듈이 자동으로 놓입니다 · 저장한 그림을 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 14:58</small></h1><p>지번을 찾고 지붕 테두리를 찍으면 모듈이 자동으로 놓입니다 · 저장한 그림을 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -94,7 +94,7 @@ small{color:var(--mute)}
     </div>
 
     <h2>2. 지붕 그리기 <small>지도 왼쪽 위 [+ 지붕 그리기]</small></h2>
-    <div class="hint">북쪽이 위입니다. 모듈은 남향으로 놓이고, 건물이 틀어져 있으면 건물 방향 정렬과 진남향 중 매수가 많은 쪽을 씁니다. 지붕 끝에서 0.5m 안쪽부터 배치하며, 하늘색 점선이 용마루입니다. 배치 방식은 용마루로 자동으로 정합니다: 남쪽에서 봤을 때 용마루가 가로(동서)에 가까우면 남향형(모듈을 용마루와 나란히), 세로(남북)에 가까우면 인삼밭형(용마루를 가로지르는 줄, 2단 7m · 3단 11m 간격)입니다. 용마루가 실제와 다르면 지붕 카드에서 [용마루 방향]을 바꾸세요. 점은 끌어서 옮기고, 변 가운데 작은 점을 끌면 점이 하나 더 생기며, 점을 오른쪽 클릭하면 지웁니다. 모듈을 누르면 빠지고 다시 누르면 들어갑니다. 벤틸레이터·증축부 등은 [− 빼는 영역]으로 그리면 걸리는 모듈이 빠집니다.</div>
+    <div class="hint">북쪽이 위입니다. 모듈은 그린 선(또는 건축선)에서 0.5m 안쪽부터, 용마루(건물 긴 변) 기준으로 배치합니다. 하늘색 점선이 용마루입니다. 배치 방식은 용마루로 자동으로 정합니다: 남쪽에서 봤을 때 용마루가 가로(동서)에 가까우면 남향형(모듈을 용마루와 나란히), 세로(남북)에 가까우면 인삼밭형(용마루를 가로지르는 줄, 2단 7m · 3단 11m 간격)입니다. 점은 끌어서 옮기고, 변 가운데 작은 점을 끌면 점이 하나 더 생기며, 점을 오른쪽 클릭하면 지웁니다. 모듈을 누르면 빠지고 다시 누르면 들어갑니다. 벤틸레이터·증축부 등은 [− 빼는 영역]으로 그리면 걸리는 모듈이 빠집니다.</div>
     <div id="roofs"><div class="empty">아직 그린 지붕이 없습니다</div></div>
 
     <div id="excls"></div>
@@ -464,15 +464,15 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         bldShapes.push(pg, tag);
       });
       $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물 (하늘색 점선)</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
-        + '<div class="hint">[지붕으로]를 누르면 건물 윤곽을 처마만큼 0.5m 넓혀 지붕 테두리로 씁니다. 그래도 지붕과 다르면 지붕 카드의 [테두리 +0.5m]나 점 끌기로 맞춰 주세요.</div>'
+        + '<div class="hint">[지붕으로]를 누르면 건축선을 테두리로 쓰고, 그 선에서 0.5m 안쪽부터 모듈을 놓습니다.</div>'
         : '<div class="hint">이 땅에서 건물 정보를 찾지 못했습니다.</div>';
     } catch (e) { $('bldList').innerHTML = '<div class="hint">건물 정보를 불러오지 못했습니다.</div>'; }
   }
   $('bldList').addEventListener('click', e => {
     const b = e.target.closest('[data-bld]'); if (!b) return; const it = blds[+b.dataset.bld];
     const P0 = G.makeProj(it.ll[0][0], it.ll[0][1]);
-    // 건물 윤곽은 벽(1층) 기준이라 처마만큼 0.5m 바깥으로 넓혀서 지붕 테두리로 씀
-    const g = G.inset(it.ll.map(([a, c]) => P0.toXY(a, c)), -0.5), ll = (g.length >= 3 ? g : it.ll.map(([a, c]) => P0.toXY(a, c))).map(([x, y]) => P0.toLL(x, y));
+    // 건축선 그대로 테두리로 쓰고, 그 선에서 0.5m 안쪽부터 배치
+    const ll = it.ll.map(p => p.slice());
     addRoof({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }); save();
   });
   $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; addRoof({ ll: parcelLL.slice(), rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }); save(); });
@@ -587,7 +587,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
-    const res = G.layoutRoof(xy, { rows: r.rows == null ? 'auto' : r.rows, edge: r.edge === '' ? 0.5 : +r.edge, pitch: r.pitch, orient: r.orient || 'building', ridge: r.ridge || 'long' });
+    const res = G.layoutRoof(xy, { rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, orient: 'building', ridge: 'long' });
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
     const EX = excls.map(e => { const ex = e.ll.map(([a, b]) => P.toXY(a, b)), m = +e.margin || 0; return m ? G.inset(ex, -m) : ex; }).filter(e => e.length >= 3);
     r.off = r.off || [];
@@ -666,13 +666,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="typeTag ${r.type}">${r.type === 'south' ? '남향형' : '인삼밭형'} <small>· 남쪽에서 봤을 때 용마루가 ${r.type === 'south' ? '가로(동서)' : '세로(남북)'}에 가까움</small></div>
       <div class="hint">${r.type === 'south' ? '모듈을 용마루와 나란히, 경사 방향으로 이어서 배치 (세로 최소 2판, 앞쪽에 반줄)' : `모듈 줄이 용마루를 가로지름 · ${res(r).rows}단 줄을 ${(+res(r).pitch).toFixed(1)}m 간격(앞줄~뒷줄)으로 반복` + (res(r).cmp ? ` (2단 ${res(r).cmp.r2}장 · 3단 ${res(r).cmp.r3}장)` : '')}</div>
       <div class="g2" style="margin-top:8px">
-        <div><label>용마루 방향 <small>(지도의 하늘색 점선)</small></label><select data-f="ridge">${[['long', '긴 변 방향'], ['short', '짧은 변 방향 (90° 돌림)']].map(([v, l]) => `<option value="${v}"${(r.ridge || 'long') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div><label>모듈 방향</label><select data-f="orient">${[['building', '용마루 기준 (기본)'], ['south', '진남향'], ['auto', '둘 중 매수 많은 쪽']].map(([v, l]) => `<option value="${v}"${(r.orient || 'building') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div><label>지붕 끝 이격 (m)</label><input type="number" step="0.1" min="0" data-f="edge" value="${esc(r.edge)}"></div>
         ${r.type === 'ginseng' ? `<div><label>단수</label><select data-f="rows">${[['auto', '자동 (2·3단 비교)'], ['2', '2단'], ['3', '3단']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? 'auto' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         ${r.rows && r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.PITCH[+r.rows].toFixed(1)} (기준)" value="${esc(r.pitch || '')}"></div>` : `<div class="hint" style="align-self:end">줄 간격 기준: 2단 7.0m · 3단 11.0m</div>`}` : ''}
       </div>
-      <div class="hint">${Math.abs(res(r).buildingDeg) >= 0.5 ? `용마루 기준으로 놓으면 모듈이 정남에서 ${Math.abs(res(r).buildingDeg).toFixed(1)}° ${res(r).buildingDeg > 0 ? '동' : '서'}쪽으로 돌아감 · 용마루 기준 ${res(r).countBuilding}장 / 진남향 ${res(r).countSouth}장 → 지금 ${res(r).chosen === 'south' ? '진남향' : '용마루 기준'}` : '용마루 기준 모듈이 정남향'}</div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">그린 면적 약 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평) <span style="margin-left:auto">테두리 <button type="button" class="del" data-grow="0.5">+0.5m</button> <button type="button" class="del" data-grow="-0.5">−0.5m</button></span></div>
       ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length ? `<div class="hint">손으로 뺀 모듈 ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length}장 <button type="button" class="del" data-act="reset">다시 모두 넣기</button></div>` : ''}
       <div class="cnt">모듈 <b>${r.count}</b>장${res(r).half ? ` <small>(세로 ${res(r).port} + 반줄 ${res(r).half})</small>` : ''} · <b>${fmtKW(r.count)}</b>kW</div></div>`).join('');
