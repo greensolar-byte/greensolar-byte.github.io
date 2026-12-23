@@ -50,6 +50,7 @@ button:disabled{opacity:.45;cursor:default}
 .over{color:#c01818}.hv{min-height:40px;display:flex;align-items:center;font-weight:700}.hv.over{color:#c01818}
 .onSrc{background:#fff0f0!important;color:#c01818!important;border-color:#f2b8b8!important}
 .dimRow{display:flex;align-items:center;gap:5px;flex-wrap:wrap}.dimRow input{width:72px;min-height:32px;padding:3px 6px}
+.xdel{color:#c01818!important}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
 .roof .cnt b{font-size:16px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -68,7 +69,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:55</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:59</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -552,6 +553,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const P = G.makeProj(parcelLL[0][0], parcelLL[0][1]), m2 = Math.abs(G.area(parcelLL.map(([a, b]) => P.toXY(a, b))));
       const pr = f.properties || {};
       const jimok = String(pr.jibun || '').split(' ').slice(1).join(' ');
+      curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' ');
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 ' + esc(jimok) : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
@@ -726,7 +728,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
 
   // ---------- 지붕 ----------
+  let curJibun = '';
+  // 카드 이름: 지번 (같은 지번이 여럿이면 뒤에 1, 2, 3)
+  function roofName(r) { const j = r.jibun || '지붕', same = roofs.filter(x => (x.jibun || '지붕') === j); return same.length > 1 ? `${j} ${same.indexOf(r) + 1}` : (r.jibun ? j : `지붕 ${roofs.indexOf(r) + 1}`); }
   function addRoof(r) {
+    if (r.jibun == null) r.jibun = curJibun;
     r.id = ++seq; r.shapes = { poly: null, inner: null, mods: [], markers: [] };
     roofs.push(r); cur = r.id; drawAll(); renderList();
   }
@@ -882,7 +888,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const box = $('roofs');
     if (!roofs.length) { box.innerHTML = '<div class="empty">아직 그린 지붕이 없습니다</div>'; }
     else box.innerHTML = roofs.map((r, i) => `<div class="roof${r.id === cur ? ' on' : ''}" data-id="${r.id}">
-      <div class="hd"><b>지붕 ${i + 1}</b><span><button type="button" class="del" data-act="sel">${r.id === cur ? '고치는 중' : '고치기'}</button></span></div>
+      <div class="hd"><b>${esc(roofName(r))}</b><span><button type="button" class="del" data-act="sel">${r.id === cur ? '고치는 중' : '고치기'}</button> <button type="button" class="del xdel" data-act="del">삭제</button></span></div>
       <div class="typeTag ${r.type}">${r.type === 'south' ? '남향형' : '인삼밭형'} <small>${ginsengNote(res(r))}</small></div>
       <div class="g2" style="margin-top:8px">
         <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브 (평지붕)</option></select></div>
@@ -924,7 +930,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', fit: r.fit || null, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -969,7 +975,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const cx = xy.reduce((a, p) => a + p[0], 0) / xy.length, top = Math.max(...xy.map(p => p[1]));
       const [lu, lv] = T([cx, top]);
       g.fillStyle = '#000'; g.font = `bold 30px ${F}`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.fillText(`지붕 ${i + 1} · ${r.type === 'south' ? '남향형' : '인삼밭형'}${r.roof === 'slab' ? '(슬라브)' : ''} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
+      g.fillText(`${roofName(r)} · ${r.type === 'south' ? '남향형' : '인삼밭형'}${r.roof === 'slab' ? '(슬라브)' : ''} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
     });
     excls.forEach(e => { const xy = e.ll.map(([a, b]) => proj.toXY(a, b)); g.fillStyle = 'rgba(255,45,45,.25)'; g.strokeStyle = '#d01818'; g.lineWidth = 2; path(xy, true); g.fill(); g.stroke(); });
     // 방위표
