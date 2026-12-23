@@ -47,7 +47,8 @@ button:disabled{opacity:.45;cursor:default}
 .roof .hd b{font-size:15px}
 .roof .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .roof .cnt{font-size:14px;margin-top:6px}
-.hv{min-height:40px;display:flex;align-items:center;font-weight:700}.hv.over{color:#c01818}
+.over{color:#c01818}.hv{min-height:40px;display:flex;align-items:center;font-weight:700}.hv.over{color:#c01818}
+.onSrc{background:#fff0f0!important;color:#c01818!important;border-color:#f2b8b8!important}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
 .roof .cnt b{font-size:16px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -66,7 +67,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:08</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:22</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -99,8 +100,10 @@ small{color:var(--mute)}
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
       <li>하늘색 점선 = 용마루 · 가로면 남향형, 세로면 인삼밭형</li>
-      <li>가운데 ✥ 끌기: 테두리 전체 옮기기 (위성사진에 맞추기)</li>
-      <li>남향형 최고 높이 5m 이하 (시작 800, 넘으면 25° 그림자 간격 두고 다시 시작)</li>
+      <li>가운데 ✥ 끌기: 테두리 전체 옮기기 · ✥ 오른쪽 클릭: 지붕 지우기</li>
+      <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
+      <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
+      <li>경사 지붕 인삼밭형은 2·3단 기준 간격, 슬라브는 단수 자유</li>
       <li>점 끌기: 모양 수정 · 변 가운데 점: 점 추가 · 점 오른쪽 클릭: 삭제</li>
       <li>모듈 클릭: 빼기/넣기 · [− 빼는 영역]: 벤틸레이터 등 제외</li>
     </ul></details>
@@ -191,83 +194,148 @@ small{color:var(--mute)}
   }
   const rect = (x, y, w, d) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
 
-  // ---- 남향형: 정렬된 좌표계(모듈이 바라보는 쪽 = -y)에서 ----
-  // 높이 규칙: 시작 높이 800(지붕면 ~ 모듈 앞 상단), 최고 높이 5,000(모듈 최상단 ~ 바로 아래 지붕면)
-  //   지붕은 용마루(지붕 가운데)까지 경사 slope로 오르고 넘어가면 내려감. 13° 연속면이 5m를 넘으면 묶음을 끊고,
-  //   다음 묶음은 앞 묶음 꼭대기에서 내린 25° 그림자선에 걸리지 않는 곳에서 다시 800으로 시작
+  // ---- 높이 제한 배치 (남향형, 슬라브 지붕의 인삼밭형): 정렬된 좌표계(모듈이 바라보는 쪽 = -y) ----
+  // 규칙: 모듈 최고 높이(모듈 최상단 ~ 바로 아래 지붕면) 5,000 이하, 시작 높이(지붕면 ~ 모듈 앞 상단) 800 이상
+  //   묶음 단수는 자유(세로 최소 2판), 뒤 묶음은 앞 묶음 꼭대기에서 내린 25° 선에 걸리지 않게.
+  //   뒤 묶음 시작 높이를 올려 간격을 줄일 수 있음. 묶음 앞(남쪽)에 반줄을 붙일 수 있음.
+  //   z(y): 지붕면 높이 (슬라브 = 0, 경사 지붕 = 용마루까지 오르고 내려감)
   const H0 = 0.8, HMAX = 5.0, T13 = Math.tan(MOD.tilt * RAD), T25 = Math.tan(25 * RAD);
-  function southLayout(P, R, slopeDeg) {
+  function stackLayout(P, z) {
     const ys = P.map(p => p[1]), ymin = Math.min(...ys), ymax = Math.max(...ys);
-    const rys = R.map(p => p[1]), r0 = Math.min(...rys), r1 = Math.max(...rys), yr = (r0 + r1) / 2, ts = Math.tan((slopeDeg || 0) * RAD);
-    const zr = y => y <= yr ? (y - r0) * ts : (yr - r0) * ts - (y - yr) * ts;     // 지붕면 높이 (남쪽 처마 = 0)
-    const d1 = depthOf(1), stepY = d1 + MOD.gapY * COS, pitchX = MOD.W + MOD.gapX;
+    const xs0 = P.map(p => p[0]), xmin = Math.min(...xs0), xmax = Math.max(...xs0);
+    const d1 = depthOf(1), stepY = d1 + MOD.gapY * COS, pitchX = MOD.W + MOD.gapX, HD = HALF.d + MOD.halfGap;
+    const Q = 0.04, N = Math.max(1, Math.floor((ymax - ymin) / Q) + 1), yAt = i => ymin + i * Q;
+    const KMAX = 24, EPS = 1e-9;
     let best = null;
-    const xs0 = P.map(p => p[0]), xmin = Math.min(...xs0);
-    for (let t = 0; t < 24; t++) {
-      for (let s = 0; s < 6; s++) {
-        const gx = xmin + pitchX * s / 6;
-        const bands = [];
-        for (let y = ymin + stepY * t / 24; y + d1 <= ymax + 1e-6; y += stepY) {
-          const xs = [];
-          for (const [lo, hi] of bandIv(P, y, y + d1)) { let k = Math.ceil((lo - gx) / pitchX - 1e-9); for (let x = gx + k * pitchX; x + MOD.W <= hi + 1e-6; x += pitchX) xs.push(x); }
-          bands.push({ y, xs: new Set(xs.map(x => Math.round((x - gx) / pitchX))), arr: -1, gap: false });
-        }
-        // 높이 제한으로 묶음 나누기
-        let i = 0, ai = 0, hmax = 0;
-        while (i < bands.length) {
-          const ya = bands[i].y, zf = zr(ya) + H0;
-          let j = i;
-          while (j < bands.length) { const yt = bands[j].y + d1, h = zf + (yt - ya) * T13 - zr(yt); if (h > HMAX + 1e-9) break; j++; }
-          if (j === i) j = i + 1;
-          for (let k = i; k < j; k++) bands[k].arr = ai;
-          const ytop = bands[j - 1].y + d1, Ztop = zf + (ytop - ya) * T13;
-          hmax = Math.max(hmax, Ztop - zr(ytop));
-          let k = j;
-          while (k < bands.length && (Ztop - (zr(bands[k].y) + H0)) / T25 > bands[k].y - ytop + 1e-9) { bands[k].gap = true; k++; }
-          i = k; ai++;
-        }
-        // 세로 최소 2판: 같은 묶음 안에서 남북 이웃이 없는 외톨이는 뺌
-        const same = (i, j) => bands[j] && bands[j].arr === bands[i].arr;
-        const cells = [];
-        bands.forEach((b, i) => b.xs.forEach(c => { if ((same(i, i - 1) && bands[i - 1].xs.has(c)) || (same(i, i + 1) && bands[i + 1].xs.has(c))) cells.push([c, i]); }));
-        const has = new Set(cells.map(([c, i]) => c + ',' + i));
-        const port = cells.map(([c, i]) => rect(gx + c * pitchX, bands[i].y, MOD.W, d1));
-        // 반줄: 각 열의 맨 앞(남쪽) 모듈 아래. 앞 묶음의 그림자 간격 안에는 넣지 않음
-        const fronts = new Map();
-        cells.forEach(([c, i]) => { if (!has.has(c + ',' + (i - 1)) && !(bands[i - 1] && bands[i - 1].gap)) { if (!fronts.has(i)) fronts.set(i, []); fronts.get(i).push(c); } });
-        const half = [];
-        fronts.forEach((cs, i) => {
-          cs.sort((a, b) => a - b);
-          const runs = []; for (const c of cs) { const r = runs[runs.length - 1]; if (r && c === r[1] + 1) r[1] = c; else runs.push([c, c]); }
-          const yTop = bands[i].y - MOD.halfGap, yBot = yTop - HALF.d;
-          if (yBot < ymin - 1e-6) return;
-          const iv = bandIv(P, yBot, yTop);
-          for (const [c0, c1] of runs) {
-            const lo = gx + c0 * pitchX, hi = gx + c1 * pitchX + MOD.W;
-            for (const [a, b] of andIv(iv, [[lo, hi]])) for (const x of fit(a, b, HALF.w, MOD.gapX)) half.push(rect(x, yBot, HALF.w, HALF.d));
+    for (let s6 = 0; s6 < 6; s6++) {
+      const gx = xmin - pitchX + pitchX * s6 / 6, NC = Math.ceil((xmax - gx) / pitchX) + 1;
+      const colCache = new Map(), halfCache = new Map();
+      const colsAt = idx => {          // idx 위치에서 시작하는 세로 모듈 1줄에 들어가는 열
+        let v = colCache.get(idx); if (v) return v;
+        v = new Uint8Array(NC);
+        const y = yAt(idx);
+        if (y - Q >= ymin - 1e-6 && y + d1 + Q <= ymax + 1e-6)
+          for (const [lo, hi] of bandIv(P, y - Q, y + d1 + Q)) { const c0 = Math.ceil((lo - gx) / pitchX - EPS); for (let c = Math.max(0, c0); c < NC && gx + c * pitchX + MOD.W <= hi + 1e-6; c++) v[c] = 1; }
+        colCache.set(idx, v); return v;
+      };
+      const halfIv = idx => { let v = halfCache.get(idx); if (v) return v; const y = yAt(idx); v = y + HALF.d + Q <= ymax + 1e-6 ? bandIv(P, y - Q, y + HALF.d + Q) : []; halfCache.set(idx, v); return v; };
+      const runsOf = (row0, row1) => { const runs = []; for (let c = 0; c < NC; c++) if (row0[c] && row1[c]) { const r = runs[runs.length - 1], x = gx + c * pitchX; if (r && r.c1 === c - 1) { r[1] = x + MOD.W; r.c1 = c; } else { const n = [x, x + MOD.W]; n.c1 = c; runs.push(n); } } return runs; };
+      // 배치 후보: (i, h) 마다 단수 k별 매수
+      const cand = i => {
+        const out = [];
+        for (let h = 0; h < 2; h++) {
+          const pb = i + Math.round(h * HD / Q), rows = [];
+          let cnt = 0, halfN = 0;
+          for (let k = 1; k <= KMAX; k++) {
+            const R = colsAt(pb + Math.round((k - 1) * stepY / Q)); rows.push(R);
+            let any = false; for (let c = 0; c < NC; c++) if (R[c]) { any = true; break; }
+            if (!any) break;
+            if (k >= 2) {
+              const A = rows[k - 2], B = rows[k - 3];
+              for (let c = 0; c < NC; c++) { if (R[c] && A[c]) cnt++; if (A[c] && R[c] && !(B && B[c])) cnt++; }
+              if (k === 2 && h) { const runs = runsOf(rows[0], rows[1]); for (const [a, b] of andIv(halfIv(i), runs)) halfN += fit(a, b, HALF.w, MOD.gapX).length; if (!halfN) break; }
+              if (cnt) out.push({ k, h, n: cnt + halfN, D: h * HD + (k - 1) * stepY + d1 });
+            }
           }
-        });
-        if (!best || port.length > best.port.length || (port.length === best.port.length && half.length > best.half.length)) best = { port, half, hmax, arrays: ai };
+        }
+        return out;
+      };
+      // 앞에서 뒤로 동적 계획. 상태 = (그림자선 절편 w, 매수). w가 낮고 매수가 많은 것만 남김
+      const pend = Array.from({ length: N + 1 }, () => []);
+      let front = [{ w: -Infinity, val: 0, par: null }];
+      const prune = L => {
+        L.sort((a, b) => a.w - b.w || b.val - a.val); let o = []; let bv = -Infinity;
+        for (const st of L) if (st.val > bv + 1e-9) { const l = o[o.length - 1]; if (l && st.w - l.w < 0.03 && l.w > -Infinity) o[o.length - 1] = st; else o.push(st); bv = st.val; }
+        if (o.length > 24) { const keep = [o[0]], step = (o.length - 1) / 23; for (let q = 1; q < 23; q++) keep.push(o[Math.round(q * step)]); keep.push(o[o.length - 1]); o = [...new Set(keep)]; }
+        return o;
+      };
+      let fin = front[0];
+      for (let i = 0; i < N; i++) {
+        if (pend[i].length) front = prune(front.concat(pend[i]));
+        const yi = yAt(i), zi = z(yi);
+        for (const c of cand(i)) {
+          const ye = yi + c.D, ze = z(ye);
+          for (const st of front) {
+            const s = Math.max(H0, st.w - yi * T25 - zi);
+            const top = zi + s + c.D * T13, hm = Math.max(s, top - ze);
+            if (hm > HMAX + 1e-9) continue;
+            const j = Math.min(N, i + Math.ceil(c.D / Q - EPS));
+            const ns = { w: top + ye * T25, val: st.val + c.n - 1e-3 - 1e-5 * s, par: st, i, k: c.k, h: c.h, s, hm };
+            pend[j].push(ns); if (ns.val > fin.val) fin = ns;
+            if (pend[j].length > 200) pend[j] = prune(pend[j]);
+          }
+        }
+        if (pend[i].length > 400) pend[i] = prune(pend[i]);
       }
+      if (!best || fin.val > best.fin.val) best = { fin, gx, colsAt, halfIv, runsOf, NC };
     }
-    return best;
+    // 고른 묶음을 실제 모듈로
+    const port = [], half = [], groups = []; let hmax = 0;
+    for (let st = best.fin; st && st.par; st = st.par) {
+      const { gx, colsAt, halfIv, runsOf, NC } = best, pb = st.i + Math.round(st.h * HD / Q), rows = [];
+      for (let r = 0; r < st.k; r++) rows.push({ R: colsAt(pb + Math.round(r * stepY / Q)), y: yAt(pb) + r * stepY });
+      for (let r = 0; r < st.k; r++) for (let c = 0; c < NC; c++) if (rows[r].R[c] && ((r > 0 && rows[r - 1].R[c]) || (r < st.k - 1 && rows[r + 1].R[c]))) port.push(rect(gx + c * pitchX, rows[r].y, MOD.W, d1));
+      if (st.h) for (const [a, b] of andIv(halfIv(st.i), runsOf(rows[0].R, rows[1].R))) for (const x of fit(a, b, HALF.w, MOD.gapX)) half.push(rect(x, yAt(st.i), HALF.w, HALF.d));
+      groups.unshift({ k: st.k, h: st.h, s: st.s, hm: st.hm }); hmax = Math.max(hmax, st.hm);
+    }
+    return { port, half, hmax, arrays: groups.length, groups, rows: null };
+  }
+  function roofZ(R, slopeDeg) {
+    const rys = R.map(p => p[1]), r0 = Math.min(...rys), r1 = Math.max(...rys), yr = (r0 + r1) / 2, ts = Math.tan((slopeDeg || 0) * RAD);
+    return y => y <= yr ? (y - r0) * ts : (yr - r0) * ts - (y - yr) * ts;
   }
   // ---- 인삼밭형: k단 묶음을 25° 그림자 간격으로 ----
   // 인삼밭형 줄 간격(앞줄 끝 ~ 뒷줄 끝, 회사 기준): 2단 7.0m, 3단 11.0m
   const PITCH = { 2: 7.0, 3: 11.0, 4: 15.0 };
-  function ginsengLayout(P, k, pitchIn) {
+  // 묶음마다 2단/3단을 섞고, 묶음 앞(남쪽)에 반줄을 붙일 수 있음 → 남는 뒤쪽 공간까지 매수 최대로
+  //   ks: 쓸 단수 목록, pitchIn: 단수를 고정했을 때 사용자가 넣은 줄 간격
+  function ginsengLayout(P, ks, pitchIn) {
+    if (!Array.isArray(ks)) ks = [ks];
     const ys = P.map(p => p[1]), ymin = Math.min(...ys), ymax = Math.max(...ys);
-    const dk = depthOf(k), pitch = Math.max(dk + 0.1, pitchIn != null && pitchIn !== '' ? +pitchIn : PITCH[k]), gap = pitch - dk;
-    const stepY = depthOf(1) + MOD.gapY * COS;
-    let best = null;
-    for (let t = 0; t < 60; t++) {
-      const port = [];
-      for (let y = ymin + pitch * t / 60; y + dk <= ymax + 1e-6; y += pitch)
-        for (const [lo, hi] of bandIv(P, y, y + dk)) for (const x of fit(lo, hi, MOD.W, MOD.gapX)) for (let r = 0; r < k; r++) port.push(rect(x, y + r * stepY, MOD.W, depthOf(1)));
-      if (!best || port.length > best.port.length) best = { port, half: [] };
+    const stepY = depthOf(1) + MOD.gapY * COS, HD = HALF.d + MOD.halfGap;
+    const T13 = Math.tan(MOD.tilt * RAD), T25 = Math.tan(25 * RAD);
+    const opts = [];
+    for (const k of ks) {
+      const dk = depthOf(k), pitch = Math.max(dk + 0.1, ks.length === 1 && pitchIn != null && pitchIn !== '' ? +pitchIn : PITCH[k]), gap = pitch - dk;
+      opts.push({ k, h: 0, D: dk, gap, pitch });
+      // 반줄을 앞에 붙이면 세로 모듈이 그만큼 올라가 그림자도 길어짐
+      opts.push({ k, h: 1, D: dk + HD, gap: gap + HD * T13 / T25, pitch });
     }
-    best.gap = gap; best.rows = k; best.pitch = pitch;
-    return best;
+    const Q = 0.05, N = Math.max(1, Math.floor((ymax - ymin) / Q) + 1);
+    const yAt = i => ymin + i * Q;
+    function place(o, y) {
+      const port = [], half = [], yp = y + (o.h ? HD : 0);
+      if (yp + o.D - (o.h ? HD : 0) > ymax + 1e-6) return null;
+      for (const [lo, hi] of bandIv(P, yp, yp + depthOf(o.k))) {
+        const xs = fit(lo, hi, MOD.W, MOD.gapX); if (!xs.length) continue;
+        for (const x of xs) for (let r = 0; r < o.k; r++) port.push(rect(x, yp + r * stepY, MOD.W, depthOf(1)));
+        if (o.h) {
+          // 반줄: 세로 모듈 덩어리 폭 안, 앞쪽에 32mm 띄워서
+          const runs = []; for (const x of xs) { const r = runs[runs.length - 1]; if (r && x - r[1] < MOD.gapX + 1e-6 + 1e-9) r[1] = x + MOD.W; else runs.push([x, x + MOD.W]); }
+          for (const [a, b] of andIv(bandIv(P, y, y + HALF.d), runs)) for (const x of fit(a, b, HALF.w, MOD.gapX)) half.push(rect(x, y, HALF.w, HALF.d));
+        }
+      }
+      return { port, half };
+    }
+    // 동적 계획: f[i] = i번째 위치(뒤로 갈수록 +)부터 넣을 수 있는 최대 매수
+    const f = new Float64Array(N + 1), ch = new Array(N + 1).fill(null), cache = new Map();
+    for (let i = N - 1; i >= 0; i--) {
+      f[i] = f[i + 1]; ch[i] = null;
+      for (let oi = 0; oi < opts.length; oi++) {
+        const o = opts[oi], pl = place(o, yAt(i)); if (!pl) continue;
+        const n = pl.port.length + pl.half.length; if (!n) continue;
+        // 반줄이 하나도 안 붙으면 반줄 안은 의미 없음
+        if (o.h && !pl.half.length) continue;
+        const j = Math.min(N, i + Math.ceil((o.D + o.gap) / Q - 1e-9));
+        const v = n + f[j] - 1e-4 * (o.h ? 1 : 0);
+        if (v > f[i] + 1e-9) { f[i] = v; ch[i] = { oi, j }; cache.set(i, pl); }
+      }
+    }
+    const port = [], half = [], used = [];
+    for (let i = 0; i < N;) { const c = ch[i]; if (!c) { i++; continue; } const pl = cache.get(i); port.push(...pl.port); half.push(...pl.half); used.push(opts[c.oi]); i = c.j; }
+    const kset = [...new Set(used.map(o => o.k))].sort();
+    const hmaxG = Math.max(0, ...used.map(o => H0 + o.D * Math.tan(MOD.tilt * RAD)));
+    return { port, half, hmax: hmaxG, rows: kset.length ? kset.join('·') : ks[0], gap: used.length ? used[0].gap : 0, pitch: kset.length === 1 ? used[0].pitch : null, groups: used.map(o => ({ k: o.k, h: o.h, s: H0 })) };
   }
 
   // 건물(지붕 테두리)의 주된 방향: 변 길이로 가중한 각도(90° 주기), -45°~45°
@@ -331,19 +399,19 @@ small{color:var(--mute)}
       const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(R, edge);
       if (P.length < 3) return { modules: [], inner: [], deg, port: 0, half: 0 };
       let res, alt = null;
-      if (opt.type === 'ginseng') {
-        const r2 = ginsengLayout(P, 2, opt.rows === 'auto' || opt.rows == null || opt.rows === '' ? '' : opt.pitch), r3 = ginsengLayout(P, 3, opt.rows === 'auto' || opt.rows == null || opt.rows === '' ? '' : opt.pitch);
-        if (opt.rows === 'auto' || opt.rows == null || opt.rows === '') { res = r3.port.length > r2.port.length ? r3 : r2; alt = { r2: r2.port.length, r3: r3.port.length }; }
-        else res = ginsengLayout(P, +opt.rows, opt.pitch);
-      } else res = southLayout(P, R, opt.slope == null || opt.slope === '' ? 5 : +opt.slope);
+      const slab = opt.roof === 'slab';
+      if (opt.type === 'ginseng' && !slab) {
+        const auto = opt.rows === 'auto' || opt.rows == null || opt.rows === '';
+        res = auto ? ginsengLayout(P, [2, 3]) : ginsengLayout(P, [+opt.rows], opt.pitch);
+      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, opt.slope == null || opt.slope === '' ? 5 : +opt.slope));
       const back = pts => pts.map(p => rot(p, deg * RAD));
-      const hmax = opt.type === 'ginseng' ? H0 + (res.rows * MOD.L + (res.rows - 1) * MOD.gapY) * SIN : res.hmax;
-      return { deg, inner: back(P), port: res.port.length, half: res.half.length, rows: res.rows, gap: res.gap, pitch: res.pitch, cmp: alt, hmax, arrays: res.arrays,
+      const hmax = res.hmax || 0;
+      return { deg, inner: back(P), port: res.port.length, half: res.half.length, rows: res.rows, gap: res.gap, pitch: res.pitch, groups: res.groups, roof: slab ? 'slab' : 'pitched', cmp: null, hmax, arrays: res.arrays,
         modules: res.port.map(m => ({ pts: back(m), half: false })).concat(res.half.map(m => ({ pts: back(m), half: true }))) };
     };
     // 건물 정렬안이 진남향에서 몇 도 돌아갔는지 (동쪽으로 + / 서쪽으로 -)
     let off = face + 90; off = ((off + 180) % 360 + 360) % 360 - 180;
-    const S = tryOne(-90), B = Math.abs(off) < 0.5 ? S : tryOne(face);
+    const B = tryOne(face), S = opt.orient === 'building' || Math.abs(off) < 0.5 ? B : tryOne(-90);
     // 자동: 건물 정렬과 진남향을 매수로 비교. 단, 용마루 기준 방향이 남에서 45° 넘게 돌아가면(동·서향) 용마루 기준을 따름
     let pick = opt.orient === 'south' ? S : opt.orient === 'building' ? B : (Math.abs(off) > 45 ? B : (B.modules.length >= S.modules.length ? B : S));
     pick = Object.assign({}, pick, { buildingDeg: off, countSouth: S.modules.length, countBuilding: B.modules.length, chosen: pick === S && pick !== B ? 'south' : 'building', ridge: ridgeDeg(poly, opt.ridge), type: opt.type });
@@ -502,9 +570,21 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const P0 = G.makeProj(it.ll[0][0], it.ll[0][1]);
     // 건축선 그대로 테두리로 쓰고, 그 선에서 0.5m 안쪽부터 배치
     const ll = it.ll.map(p => p.slice());
-    addRoof({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }); save();
+    toggleSrc(srcKey('b', it.ll), ll);
   });
-  $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; addRoof({ ll: parcelLL.slice(), rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }); save(); });
+  $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; toggleSrc(srcKey('p', parcelLL), parcelLL.slice()); });
+  // 같은 버튼을 다시 누르면 그 버튼으로 올린 배치를 없앰
+  function srcKey(t, ll) { return t + ':' + ll[0][0].toFixed(7) + ',' + ll[0][1].toFixed(7) + ':' + ll.length; }
+  function toggleSrc(key, ll) {
+    const r = roofs.find(x => x.src === key);
+    if (r) { clearShapes(r); roofs = roofs.filter(x => x !== r); if (cur === r.id) cur = roofs.length ? roofs[roofs.length - 1].id : null; roofs.forEach(drawRoof); renderList(); }
+    else addRoof({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '', src: key });
+    save();
+  }
+  function srcBtns() {
+    document.querySelectorAll('[data-bld]').forEach(b => { const it = blds[+b.dataset.bld]; const on = it && roofs.some(r => r.src === srcKey('b', it.ll)); b.textContent = on ? '배치 빼기' : '지붕으로'; b.classList.toggle('onSrc', on); });
+    const pb = $('parcelRoof'); if (pb) { const on = parcelLL && roofs.some(r => r.src === srcKey('p', parcelLL)); pb.textContent = on ? '이 땅 전체 배치 빼기' : '이 땅 전체에 배치하기 (토지·주차장용)'; pb.classList.toggle('onSrc', !!on); }
+  }
 
   $('typeBtn').addEventListener('click', () => { hybrid = !hybrid; if (map) map.setMapTypeId(hybrid ? K.MapTypeId.HYBRID : K.MapTypeId.SKYVIEW); $('typeBtn').textContent = hybrid ? '지명 숨기기' : '지명 표시'; });
 
@@ -617,7 +697,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
-    const res = G.layoutRoof(xy, { rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, orient: 'building', ridge: 'long' });
+    const res = G.layoutRoof(xy, { rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: 'long' });
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
     const EX = excls.map(e => { const ex = e.ll.map(([a, b]) => P.toXY(a, b)), m = +e.margin || 0; return m ? G.inset(ex, -m) : ex; }).filter(e => e.length >= 3);
     r.off = r.off || [];
@@ -673,6 +753,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const c = r.ll.reduce((s, p) => [s[0] + p[0] / r.ll.length, s[1] + p[1] / r.ll.length], [0, 0]);
       const mv = new K.Marker({ map, position: new K.LatLng(c[0], c[1]), image: moveImg(), draggable: true, zIndex: 7, title: '끌어서 테두리 전체 옮기기' });
       K.event.addListener(mv, 'dragend', () => { const p = mv.getPosition(), da = p.getLat() - c[0], db = p.getLng() - c[1]; r.ll = r.ll.map(([a, b]) => [a + da, b + db]); drawRoof(r); renderList(); save(); });
+      K.event.addListener(mv, 'rightclick', () => { if (!confirm('이 지붕을 지울까요?')) return; clearShapes(r); roofs = roofs.filter(x => x !== r); cur = roofs.length ? roofs[roofs.length - 1].id : null; roofs.forEach(drawRoof); renderList(); save(); });
       r.shapes.markers.push(mv);
     }
   }
@@ -695,17 +776,25 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     r.ll = g.map(([x, y]) => P.toLL(x, y));
   }
   const res = r => r.result || {};
+  // 인삼밭형 묶음 요약: 예) 2단 3묶음 · 3단 1묶음 · 반줄 12장
+  function startNote(x) { const ss = (x.groups || []).map(g => g.s); if (!ss.length) return ''; const a = Math.min(...ss), b = Math.max(...ss); return ` · 시작 높이 ${a.toFixed(2)}${b - a > 0.01 ? '~' + b.toFixed(2) : ''}m`; }
+  function ginsengNote(x) {
+    const g = x.groups || [], c = {}; g.forEach(t => { c[t.k] = (c[t.k] || 0) + 1; });
+    return Object.keys(c).sort((a, b) => b - a).map(k => `${k}단 ${c[k]}묶음`).join(' · ') + (x.half ? ` · 반줄 ${x.half}장` : '');
+  }
   function renderList() {
     const box = $('roofs');
     if (!roofs.length) { box.innerHTML = '<div class="empty">아직 그린 지붕이 없습니다</div>'; }
     else box.innerHTML = roofs.map((r, i) => `<div class="roof${r.id === cur ? ' on' : ''}" data-id="${r.id}">
-      <div class="hd"><b>지붕 ${i + 1}</b><span><button type="button" class="del" data-act="sel">${r.id === cur ? '고치는 중' : '고치기'}</button> <button type="button" class="del" data-act="del">삭제</button></span></div>
-      <div class="typeTag ${r.type}">${r.type === 'south' ? '남향형' : `인삼밭형 ${res(r).rows}단`} <small>${r.type === 'south' ? (res(r).half ? `세로 ${res(r).port} + 반줄 ${res(r).half}` : '') : `줄 간격 ${(+res(r).pitch).toFixed(1)}m`}</small></div>
+      <div class="hd"><b>지붕 ${i + 1}</b><span><button type="button" class="del" data-act="sel">${r.id === cur ? '고치는 중' : '고치기'}</button></span></div>
+      <div class="typeTag ${r.type}">${r.type === 'south' ? '남향형' : '인삼밭형'} <small>${ginsengNote(res(r))}</small></div>
       <div class="g2" style="margin-top:8px">
-        ${r.type === 'south' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="5 (기본)" value="${esc(r.slope == null ? '' : r.slope)}"></div><div><label>최고 높이</label><div class="hv${res(r).hmax > 5.0001 ? ' over' : ''}">${(res(r).hmax || 0).toFixed(2)}m${res(r).arrays > 1 ? ` · ${res(r).arrays}묶음` : ''}</div></div>` : ''}
-        ${r.type === 'ginseng' ? `<div><label>단수</label><select data-f="rows">${[['auto', '자동 (많은 쪽)'], ['2', '2단'], ['3', '3단']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? 'auto' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브 (평지붕)</option></select></div>
+        ${r.type === 'south' && r.roof !== 'slab' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="5 (기본)" value="${esc(r.slope == null ? '' : r.slope)}"></div>` : ''}
+        ${r.type === 'ginseng' && r.roof !== 'slab' ? `<div><label>단수</label><select data-f="rows">${[['auto', '자동'], ['2', '2단'], ['3', '3단']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? 'auto' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         ${r.rows && r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.PITCH[+r.rows].toFixed(1)} (기준)" value="${esc(r.pitch || '')}"></div>` : ''}` : ''}
       </div>
+      <div class="hint">최고 높이 <b class="${res(r).hmax > 5.0001 ? 'over' : ''}">${(res(r).hmax || 0).toFixed(2)}m</b>${startNote(res(r))}</div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">면적 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평) <span style="margin-left:auto">테두리 <button type="button" class="del" data-grow="0.5">+0.5m</button> <button type="button" class="del" data-grow="-0.5">−0.5m</button></span></div>
       ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length ? `<div class="hint">손으로 뺀 모듈 ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length}장 <button type="button" class="del" data-act="reset">다시 모두 넣기</button></div>` : ''}
       <div class="cnt">모듈 <b>${r.count}</b>장 · <b>${fmtKW(r.count)}</b>kW</div></div>`).join('');
@@ -713,6 +802,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const n = roofs.reduce((s, r) => s + r.count, 0);
     $('total').innerHTML = roofs.length ? `합계 <b>${n.toLocaleString('ko-KR')}</b>장 · <b>${fmtKW(n)}</b>kW <small>(650W × ${n}장)</small>` : '';
     $('saveBtn').disabled = !n;
+    srcBtns();
   }
   $('roofs').addEventListener('click', e => {
     const box = e.target.closest('.roof'); if (!box) return; const r = roofs.find(x => x.id === +box.dataset.id);
@@ -735,7 +825,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); roofs.forEach(drawRoof); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', slope: r.slope == null ? '' : r.slope, orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', slope: r.slope == null ? '' : r.slope, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -748,7 +838,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     if (fromFile) save();
   }
   function restore() { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) load(s); else renderList(); } catch (e) { renderList(); } }
-  window.__layoutTest = { addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state };
+  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state };
 
   // ---------- 배치도 그림 ----------
   function drawSheet() {
@@ -780,7 +870,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const cx = xy.reduce((a, p) => a + p[0], 0) / xy.length, top = Math.max(...xy.map(p => p[1]));
       const [lu, lv] = T([cx, top]);
       g.fillStyle = '#000'; g.font = `bold 30px ${F}`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-      g.fillText(`지붕 ${i + 1} · ${r.type === 'south' ? '남향형' : '인삼밭형 ' + r.result.rows + '단'} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
+      g.fillText(`지붕 ${i + 1} · ${r.type === 'south' ? '남향형' : '인삼밭형'}${r.roof === 'slab' ? '(슬라브)' : ''} · ${r.count}장${r.result.half ? ` (반줄 ${r.result.half} 포함)` : ''} · ${fmtKW(r.count)}kW`, lu, lv - 10);
     });
     excls.forEach(e => { const xy = e.ll.map(([a, b]) => proj.toXY(a, b)); g.fillStyle = 'rgba(255,45,45,.25)'; g.strokeStyle = '#d01818'; g.lineWidth = 2; path(xy, true); g.fill(); g.stroke(); });
     // 방위표
