@@ -67,7 +67,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:36</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:41</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -99,7 +99,7 @@ small{color:var(--mute)}
     <h2>2. 지붕 그리기</h2>
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
-      <li>하늘색 점선 = 용마루 · 가로면 남향형, 세로면 인삼밭형</li>
+      <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 점선을 누르면 90° 돌아감 · 가운데 ◆를 끌면 용마루 위치 이동</li>
       <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · ✥ 오른쪽 클릭: 지붕 지우기</li>
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
       <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
@@ -285,8 +285,8 @@ small{color:var(--mute)}
   }
   function xRange(ms) { let a = Infinity, b = -Infinity; for (const m of ms) for (const p of m) { a = Math.min(a, p[0]); b = Math.max(b, p[0]); } return [a, b];
   }
-  function roofZ(R, slopeDeg) {
-    const rys = R.map(p => p[1]), r0 = Math.min(...rys), r1 = Math.max(...rys), yr = (r0 + r1) / 2, ts = Math.tan((slopeDeg || 0) * RAD);
+  function roofZ(R, slopeDeg, yRidge) {
+    const rys = R.map(p => p[1]), r0 = Math.min(...rys), r1 = Math.max(...rys), yr = yRidge == null ? (r0 + r1) / 2 : Math.min(r1, Math.max(r0, yRidge)), ts = Math.tan((slopeDeg || 0) * RAD);
     return y => y <= yr ? (y - r0) * ts : (yr - r0) * ts - (y - yr) * ts;
   }
   // ---- 인삼밭형: k단 묶음을 25° 그림자 간격으로 ----
@@ -374,9 +374,10 @@ small{color:var(--mute)}
     return (longIsX ? deg : deg + 90) + (which === 'short' ? 90 : 0);
   }
   // 지도에 그릴 용마루 선: 지붕 가운데를 지나는 용마루 방향 선분 (양 끝은 지붕 안쪽)
-  function ridgeLine(poly, which) {
+  // f: 용마루 위치 (건물 폭의 0~1, 기본 0.5 = 가운데)
+  function ridgeLine(poly, which, f) {
     const d = ridgeDeg(poly, which), a = -d * RAD, R = poly.map(p => rot(p, a));
-    const ys = R.map(p => p[1]), ym = (Math.min(...ys) + Math.max(...ys)) / 2;
+    const ys = R.map(p => p[1]), ff = f == null || f === '' || isNaN(+f) ? 0.5 : Math.min(0.97, Math.max(0.03, +f)), ym = Math.min(...ys) + (Math.max(...ys) - Math.min(...ys)) * ff;
     const iv = bandIv(R, ym - 0.01, ym + 0.01); if (!iv.length) return null;
     const lo = Math.min(...iv.map(v => v[0])), hi = Math.max(...iv.map(v => v[1]));
     return [rot([lo, ym], d * RAD), rot([hi, ym], d * RAD)];
@@ -402,6 +403,7 @@ small{color:var(--mute)}
     const edge = opt.edge === '' || opt.edge == null ? 0.5 : +opt.edge;
     const face = facingDeg(poly, opt.type, opt.ridge);
     // 계산 좌표계: 모듈이 바라보는 쪽이 아래(-y)가 되도록 돌림
+    const rl0 = ridgeLine(poly, opt.ridge, opt.ridgeF), rp = rl0 ? [(rl0[0][0] + rl0[1][0]) / 2, (rl0[0][1] + rl0[1][1]) / 2] : null;
     const tryOne = (fdeg) => {
       const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(R, edge);
       if (P.length < 3) return { modules: [], inner: [], deg, port: 0, half: 0 };
@@ -419,10 +421,10 @@ small{color:var(--mute)}
       if (w0 === -Infinity) w0 = null;
       if (opt.type === 'ginseng' && !slab) {
         const auto = opt.rows === 'auto' || opt.rows == null || opt.rows === '';
-        const xs = R.map(p => p[0]), zr = (Math.max(...xs) - Math.min(...xs)) / 2 * Math.tan(slopeDeg * RAD);
+        const xs = R.map(p => p[0]), xr = rp ? rot(rp, a)[0] : (Math.max(...xs) + Math.min(...xs)) / 2, zr = Math.max(xr - Math.min(...xs), Math.max(...xs) - xr) * Math.tan(slopeDeg * RAD);
         const yMin = w0 == null ? null : (w0 - H0) / T25;
         res = auto ? ginsengLayout(P, [2, 3], null, yMin, zr) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, zr);
-      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg), w0);
+      } else res = stackLayout(P, slab ? (() => 0) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null), w0);
       const xr = xRange(res.port.concat(res.half));
       const shadeLines = (res.groups || []).map(g => ({ a: rot([xr[0], g.yb], deg * RAD), b: rot([xr[1], g.yb], deg * RAD), top: g.top }));
       const back = pts => pts.map(p => rot(p, deg * RAD));
@@ -669,6 +671,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   const dot = color => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${color}" stroke="#000" stroke-width="1.5"/></svg>`);
   const markerImg = c => new K.MarkerImage(dot(c), new K.Size(16, 16), { offset: new K.Point(8, 8) });
   const moveImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#fff" stroke="#1d2bd8" stroke-width="2"/><path d="M15 5l3.5 4h-2.3v4.8H21V11.5l4 3.5-4 3.5v-2.3h-4.8V21h2.3L15 25l-3.5-4h2.3v-4.8H9v2.3L5 15l4-3.5v2.3h4.8V9h-2.3z" fill="#1d2bd8"/></svg>'), new K.Size(26, 26), { offset: new K.Point(13, 36) });
+  const ridgeImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect x="4" y="4" width="12" height="12" transform="rotate(45 10 10)" fill="#00e5ff" stroke="#003c48" stroke-width="1.5"/></svg>'), new K.Size(20, 20), { offset: new K.Point(10, 10) });
   const midImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="#ffd400" fill-opacity=".55" stroke="#000" stroke-width="1"/></svg>'), new K.Size(12, 12), { offset: new K.Point(6, 6) });
   // 점 찍기용 커서: 위성사진 위에서도 잘 보이게 흰 테두리 십자 + 가운데 빈 원
   const CROSS = 'url("data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="33" height="33"><g fill="none" stroke-linecap="round"><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#fff" stroke-width="4"/><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#ff2d2d" stroke-width="2"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#fff" stroke-width="3"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#ff2d2d" stroke-width="1.5"/></g></svg>') + '") 16 16, crosshair';
@@ -719,7 +722,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
-    const res = G.layoutRoof(xy, { shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: 'long' });
+    const res = G.layoutRoof(xy, { shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF });
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
     const EX = excls.map(e => { const ex = e.ll.map(([a, b]) => P.toXY(a, b)), m = +e.margin || 0; return m ? G.inset(ex, -m) : ex; }).filter(e => e.length >= 3);
     r.off = r.off || [];
@@ -748,9 +751,24 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const LL = ([x, y]) => { const [a, b] = P.toLL(x, y); return new K.LatLng(a, b); };
     r.shapes.poly = new K.Polygon({ map, path: r.ll.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: on ? 3 : 2, strokeColor: '#ffd400', strokeOpacity: 1, fillColor: '#ffd400', fillOpacity: .08 });
     K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
-    const rl = G.ridgeLine(r.ll.map(([a, b]) => P.toXY(a, b)), r.ridge || 'long');
+    const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), rl = G.ridgeLine(rxy, r.ridge || 'long', r.ridgeF);
     if (rl) {
       r.shapes.ridge = new K.Polyline({ map, path: rl.map(LL), strokeWeight: on ? 4 : 3, strokeColor: '#00e5ff', strokeOpacity: .95, strokeStyle: 'longdash', zIndex: 4 });
+      // 용마루 선을 누르면 90° 돌림 (위성사진으로 용마루가 다르게 보일 때)
+      // 용마루 손잡이: 끌면 건물 안에서 평행하게 옮겨짐
+      if (on) {
+        const mp = [(rl[0][0] + rl[1][0]) / 2, (rl[0][1] + rl[1][1]) / 2];
+        const rh = new K.Marker({ map, position: LL(mp), image: ridgeImg(), draggable: true, zIndex: 7, title: '끌어서 용마루 옮기기' });
+        K.event.addListener(rh, 'dragend', () => {
+          const q = rh.getPosition(), np = P.toXY(q.getLat(), q.getLng());
+          const A = G.ridgeLine(rxy, r.ridge || 'long', 0.25), B = G.ridgeLine(rxy, r.ridge || 'long', 0.75);
+          const m1 = [(A[0][0] + A[1][0]) / 2, (A[0][1] + A[1][1]) / 2], m2 = [(B[0][0] + B[1][0]) / 2, (B[0][1] + B[1][1]) / 2];
+          const vx = m2[0] - m1[0], vy = m2[1] - m1[1], t = ((np[0] - m1[0]) * vx + (np[1] - m1[1]) * vy) / (vx * vx + vy * vy || 1);
+          r.ridgeF = Math.round(Math.min(0.97, Math.max(0.03, 0.25 + 0.5 * t)) * 1000) / 1000; drawAll(); renderList(); save();
+        });
+        r.shapes.markers.push(rh);
+      }
+      K.event.addListener(r.shapes.ridge, 'click', () => { if (drawing) return; r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; cur = r.id; drawAll(); renderList(); save(); });
     }
     if (res.inner && res.inner.length) r.shapes.inner = new K.Polyline({ map, path: [...res.inner, res.inner[0]].map(LL), strokeWeight: 1, strokeColor: '#ffffff', strokeOpacity: .7, strokeStyle: 'shortdash' });
     for (const m of res.modules) {
@@ -867,7 +885,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', slope: r.slope == null ? '' : r.slope, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -903,7 +921,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     roofs.forEach((r, i) => {
       const xy = r.ll.map(([a, b]) => proj.toXY(a, b));
       g.fillStyle = '#f4f4f6'; path(xy, true); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 3; g.stroke();
-      const rl = G.ridgeLine(xy, r.ridge || 'long');
+      const rl = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF);
       if (rl) { g.setLineDash([24, 10]); g.strokeStyle = '#0090b0'; g.lineWidth = 2; path(rl, false); g.stroke(); g.setLineDash([]); }
       if (r.result.inner && r.result.inner.length) { g.setLineDash([12, 8]); g.strokeStyle = '#888'; g.lineWidth = 1.5; path(r.result.inner, true); g.stroke(); g.setLineDash([]); }
       g.lineWidth = Math.max(1, Math.min(2, s * 0.03));
