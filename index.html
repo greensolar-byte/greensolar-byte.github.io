@@ -23,6 +23,9 @@ header p{margin:0;color:var(--mute);font-size:13px}
 .tools button{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 #drawTip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;background:rgba(20,17,15,.85);color:#fff;border-radius:10px;padding:8px 14px;font-size:14px;max-width:92%;text-align:center}
 #drawTip[hidden]{display:none}
+.lenTag{background:rgba(20,17,15,.85);color:#fff;font-size:12.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap;pointer-events:none}
+.bld{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px dashed var(--line);padding:6px 0 2px;font-size:13px}
+.bld button{min-height:32px;font-size:12.5px;padding:0 9px;flex:none}
 aside{border-left:1px solid var(--line);overflow:auto;padding:14px 16px 24px}
 @media(max-width:860px){aside{border-left:0;border-top:1px solid var(--line)}}
 h2{font-size:15px;margin:16px 0 8px}
@@ -84,11 +87,12 @@ small{color:var(--mute)}
     <div id="parcelBox" class="roof" hidden style="border-color:#ff2d2d">
       <div class="hd"><b style="color:#d01818">찾은 땅 (빨간 테두리)</b></div>
       <div class="hint" id="parcelInfo" style="color:var(--ink)"></div>
+      <div id="bldList"></div>
       <button type="button" class="out" id="parcelRoof" style="width:100%;margin-top:8px">이 땅 전체에 배치하기 (토지·주차장용)</button>
     </div>
 
     <h2>2. 지붕 그리기 <small>지도 왼쪽 위 [+ 지붕 그리기]</small></h2>
-    <div class="hint">북쪽이 위입니다. 모듈은 모두 정남향으로 놓이고, 지붕 끝에서 0.5m 안쪽부터 배치합니다. 점은 끌어서 옮길 수 있습니다.</div>
+    <div class="hint">북쪽이 위입니다. 모듈은 남향으로 놓이고, 건물이 틀어져 있으면 건물 방향 정렬과 진남향 중 매수가 많은 쪽을 씁니다. 지붕 끝에서 0.5m 안쪽부터 배치하며, 점은 끌어서 옮길 수 있습니다.</div>
     <div id="roofs"><div class="empty">아직 그린 지붕이 없습니다</div></div>
 
     <div class="total" id="total"></div>
@@ -322,11 +326,19 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
 
   function start() {
     K = kakao.maps;
-    map = new K.Map($('map'), { center: new K.LatLng(36.5, 127.8), level: 12, mapTypeId: K.MapTypeId.SKYVIEW });
+    map = new K.Map($('map'), { center: new K.LatLng(36.5, 127.8), level: 12, mapTypeId: K.MapTypeId.SKYVIEW, disableDoubleClickZoom: true });
     geocoder = new K.services.Geocoder(); places = new K.services.Places();
     $('mapMsg').hidden = true; $('drawBtn').disabled = false; $('findBtn').disabled = false;
     K.event.addListener(map, 'click', e => { if (drawing) addPoint(e.latLng); });
-    K.event.addListener(map, 'mousemove', e => { if (drawing && drawing.pts.length) drawing.rubber.setPath([drawing.pts[drawing.pts.length - 1], e.latLng]); });
+    // 빠르게 두 번 찍으면 카카오가 '더블클릭'으로 보고 클릭을 빼먹음 → 더블클릭도 점으로 받음
+    K.event.addListener(map, 'dblclick', e => { if (drawing) addPoint(e.latLng); });
+    K.event.addListener(map, 'mousemove', e => {
+      if (!(drawing && drawing.pts.length)) return;
+      const last = drawing.pts[drawing.pts.length - 1]; drawing.rubber.setPath([last, e.latLng]);
+      // 그리는 중인 변의 길이
+      const P = G.makeProj(last.getLat(), last.getLng()), [x, y] = P.toXY(e.latLng.getLat(), e.latLng.getLng());
+      drawing.len.setPosition(e.latLng); drawing.len.setContent(`<div class="lenTag">${Math.hypot(x, y).toFixed(1)}m</div>`); drawing.len.setMap(map);
+    });
     restore();
   }
   let hybrid = false;
@@ -337,7 +349,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
 
   // 찾은 지번의 땅(필지): 표시 핀 + 브이월드 연속지적도에서 그 필지 테두리를 받아 빨간 선으로 표시
   let siteMarker = null, parcel = null, parcelLabel = null, parcelLL = null;
-  function clearParcel() { [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
+  function clearParcel() { [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
   function jsonp(url) {
     return new Promise((ok, no) => {
       const cb = '__vw' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script');
@@ -369,9 +381,47 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 ' + esc(jimok) : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
+      loadBuildings(ring);
       const bounds = new K.LatLngBounds(); parcelLL.forEach(([a, b]) => bounds.extend(new K.LatLng(a, b))); map.setBounds(bounds);
     } catch (e) { setCad(true); }
   }
+  // 그 땅 위의 건물: 브이월드 건물정보(건축물대장 건축면적·연면적 + 건물 윤곽)
+  let bldShapes = [], blds = [];
+  function inPoly(R, x, y) { let c = false; for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [xi, yi] = R[i], [xj, yj] = R[j]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c; } return c; }
+  async function loadBuildings(ring) {
+    bldShapes.forEach(o => o.setMap(null)); bldShapes = []; blds = []; $('bldList').innerHTML = '<div class="hint">건물 정보를 찾는 중…</div>';
+    try {
+      const xs = ring.map(c => c[0]), ys = ring.map(c => c[1]);
+      const box = 'BOX(' + Math.min(...xs) + ',' + Math.min(...ys) + ',' + Math.max(...xs) + ',' + Math.max(...ys) + ')';
+      const d = await jsonp('https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_BLDGINFO&format=json&size=100&crs=EPSG:4326&geometry=true&attribute=true'
+        + '&key=' + VWORLD_KEY + '&domain=' + encodeURIComponent(location.origin) + '&geomFilter=' + encodeURIComponent(box));
+      const fs = (((d.response || {}).result || {}).featureCollection || {}).features || [];
+      for (const f of fs) {
+        const g = f.geometry, polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
+        const rg = polys.map(p => p[0]).sort((a, b) => b.length - a.length)[0]; if (!rg) continue;
+        const cx = rg.reduce((a, c) => a + c[0], 0) / rg.length, cy = rg.reduce((a, c) => a + c[1], 0) / rg.length;
+        if (!inPoly(ring, cx, cy)) continue;   // 가운데가 이 땅 안에 있는 건물만
+        const ll = rg.map(([x, y]) => [y, x]); if (ll.length > 2 && ll[0][0] === ll[ll.length - 1][0] && ll[0][1] === ll[ll.length - 1][1]) ll.pop();
+        const P = G.makeProj(ll[0][0], ll[0][1]), gis = Math.abs(G.area(ll.map(([a, b]) => P.toXY(a, b)))), pr = f.properties || {};
+        blds.push({ ll, gis, arch: +pr.archarea || 0, tot: +pr.totalarea || 0, name: [pr.bld_nm, pr.dong_nm].filter(Boolean).join(' '), flr: +pr.grnd_flr || 0 });
+      }
+      blds.sort((a, b) => b.gis - a.gis);
+      blds.forEach((b, i) => {
+        const pg = new K.Polygon({ map, path: b.ll.map(([a, c]) => new K.LatLng(a, c)), strokeWeight: 2, strokeColor: '#33e1ff', strokeOpacity: 1, strokeStyle: 'shortdash', fillOpacity: 0, zIndex: 2 });
+        K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); });
+        const tag = new K.CustomOverlay({ map, position: new K.LatLng(b.ll.reduce((a, c) => a + c[0], 0) / b.ll.length, b.ll.reduce((a, c) => a + c[1], 0) / b.ll.length), content: `<div class="lenTag" style="background:rgba(0,120,160,.85)">건물 ${i + 1}</div>`, zIndex: 3 });
+        bldShapes.push(pg, tag);
+      });
+      $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물 (하늘색 점선)</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
+        + '<div class="hint">[지붕으로]를 누르면 건물 윤곽을 지붕 테두리로 씁니다. 윤곽은 벽 기준이라 실제 지붕(처마)과 조금 다를 수 있으니 점을 끌어 맞춰 주세요.</div>'
+        : '<div class="hint">이 땅에서 건물 정보를 찾지 못했습니다.</div>';
+    } catch (e) { $('bldList').innerHTML = '<div class="hint">건물 정보를 불러오지 못했습니다.</div>'; }
+  }
+  $('bldList').addEventListener('click', e => {
+    const b = e.target.closest('[data-bld]'); if (!b) return; const it = blds[+b.dataset.bld];
+    const P0 = G.makeProj(it.ll[0][0], it.ll[0][1]);
+    addRoof({ ll: it.ll.map(p => p.slice()), type: G.guessType(it.ll.map(([a, c]) => P0.toXY(a, c))), rows: 'auto', orient: 'auto', edge: 0.5, gap: '' }); save();
+  });
   $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; addRoof({ ll: parcelLL.slice(), type: 'ginseng', rows: 'auto', orient: 'auto', edge: 0.5, gap: '' }); save(); });
 
   $('typeBtn').addEventListener('click', () => { hybrid = !hybrid; if (map) map.setMapTypeId(hybrid ? K.MapTypeId.HYBRID : K.MapTypeId.SKYVIEW); $('typeBtn').textContent = hybrid ? '지명 숨기기' : '지명 표시'; });
@@ -434,25 +484,29 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   // ---------- 그리기 ----------
   const dot = color => 'data:image/svg+xml;base64,' + btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6" fill="${color}" stroke="#000" stroke-width="1.5"/></svg>`);
   const markerImg = c => new K.MarkerImage(dot(c), new K.Size(16, 16), { offset: new K.Point(8, 8) });
+  // 점 찍기용 커서: 위성사진 위에서도 잘 보이게 흰 테두리 십자 + 가운데 빈 원
+  const CROSS = 'url("data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="33" height="33"><g fill="none" stroke-linecap="round"><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#fff" stroke-width="4"/><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#ff2d2d" stroke-width="2"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#fff" stroke-width="3"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#ff2d2d" stroke-width="1.5"/></g></svg>') + '") 16 16, crosshair';
   function setDrawUI(on) {
+    if (map) map.setCursor(on ? CROSS : '');
+    $('map').classList.toggle('drawing', on);
     $('drawBtn').hidden = on; $('undoBtn').hidden = !on; $('doneBtn').hidden = !on; $('cancelBtn').hidden = !on; $('drawTip').hidden = !on;
   }
   $('drawBtn').addEventListener('click', () => {
     if (!map) return;
-    drawing = { pts: [], markers: [], line: new K.Polyline({ map, path: [], strokeWeight: 3, strokeColor: '#ffd400', strokeOpacity: 1 }), rubber: new K.Polyline({ map, path: [], strokeWeight: 2, strokeColor: '#ffd400', strokeOpacity: .8, strokeStyle: 'dash' }) };
+    drawing = { len: new K.CustomOverlay({ content: '', yAnchor: 1.6, zIndex: 9 }), pts: [], markers: [], line: new K.Polyline({ map, path: [], strokeWeight: 3, strokeColor: '#ffd400', strokeOpacity: 1 }), rubber: new K.Polyline({ map, path: [], strokeWeight: 2, strokeColor: '#ffd400', strokeOpacity: .8, strokeStyle: 'dash' }) };
     setDrawUI(true);
   });
   let lastAdd = 0;
   function addPoint(ll) {
     // 지붕·모듈 위를 눌러도 점이 찍히게 도형 클릭도 받음 (지도 클릭과 겹치면 한 번만)
-    const now = Date.now(); if (now - lastAdd < 80) return; lastAdd = now;
+    const now = Date.now(); if (now - lastAdd < 40) return; lastAdd = now;
     const d = drawing;
     d.pts.push(ll); d.line.setPath(d.pts);
     const m = new K.Marker({ map, position: ll, image: markerImg(d.pts.length === 1 ? '#ff3b30' : '#ffd400'), zIndex: 5 });
     if (d.pts.length === 1) K.event.addListener(m, 'click', () => { if (drawing && drawing.pts.length >= 3) finish(); });
     d.markers.push(m);
   }
-  function endDraw() { if (!drawing) return; drawing.line.setMap(null); drawing.rubber.setMap(null); drawing.markers.forEach(m => m.setMap(null)); drawing = null; setDrawUI(false); }
+  function endDraw() { if (!drawing) return; drawing.len.setMap(null); drawing.line.setMap(null); drawing.rubber.setMap(null); drawing.markers.forEach(m => m.setMap(null)); drawing = null; setDrawUI(false); }
   $('undoBtn').addEventListener('click', () => { const d = drawing; if (!d || !d.pts.length) return; d.pts.pop(); d.markers.pop().setMap(null); d.line.setPath(d.pts); d.rubber.setPath([]); });
   $('cancelBtn').addEventListener('click', endDraw);
   $('doneBtn').addEventListener('click', () => { if (drawing && drawing.pts.length >= 3) finish(); else alert('모서리를 3개 이상 찍어 주세요.'); });
@@ -475,7 +529,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
     const res = G.layoutRoof(xy, { type: r.type, rows: r.rows == null ? 'auto' : r.rows, edge: r.edge === '' ? 0.5 : +r.edge, gap: r.gap, orient: r.orient || 'auto' });
-    r.result = res; r.count = res.modules.length;
+    r.result = res; r.count = res.modules.length; r.area = Math.abs(G.area(xy));
     return res;
   }
   function clearShapes(r) { const s = r.shapes; [s.poly, s.inner, ...s.mods, ...s.markers].forEach(o => o && o.setMap(null)); r.shapes = { poly: null, inner: null, mods: [], markers: [] }; }
@@ -511,6 +565,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         <div><label>묶음 간격 (m)</label><input type="number" step="0.1" min="0" data-f="gap" placeholder="${G.shadowOf(res(r).rows || 2).toFixed(2)} (25° 자동)" value="${esc(r.gap)}"></div>` : ''}
       </div>
       <div class="hint">${Math.abs(res(r).buildingDeg) >= 0.5 ? `건물이 정남에서 ${Math.abs(res(r).buildingDeg).toFixed(1)}° 틀어짐 · 건물 정렬 ${res(r).countBuilding}장 / 진남향 ${res(r).countSouth}장 → ${res(r).chosen === 'south' ? '진남향' : '건물 정렬'}` : '건물이 정남향과 나란함'}</div>
+      <div class="hint">그린 면적 약 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평)</div>
       <div class="cnt">모듈 <b>${r.count}</b>장${res(r).half ? ` <small>(세로 ${res(r).port} + 반줄 ${res(r).half})</small>` : ''} · <b>${fmtKW(r.count)}</b>kW</div></div>`).join('');
     const n = roofs.reduce((s, r) => s + r.count, 0);
     $('total').innerHTML = roofs.length ? `합계 <b>${n.toLocaleString('ko-KR')}</b>장 · <b>${fmtKW(n)}</b>kW <small>(650W × ${n}장)</small>` : '';
