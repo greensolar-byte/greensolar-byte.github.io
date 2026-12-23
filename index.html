@@ -70,7 +70,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:59</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 17:05</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -104,7 +104,7 @@ small{color:var(--mute)}
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
       <li>ㄱ자 건물: 날개 두 개로 나눠 날개마다 용마루(긴 변 방향)를 따로 두고 배치</li>
-      <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 점선을 누르면 90° 돌아감 · 가운데 ◆를 끌면 용마루 위치 이동</li>
+      <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 카드의 [↻ 용마루 방향 바꾸기]로 90° 돌림 · 가운데 ◆를 끌면 용마루 위치 이동</li>
       <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · 오른쪽 위 빨간 ✕: 지붕 지우기</li>
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
       <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
@@ -957,6 +957,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="hint">최고 높이 <b class="${res(r).hmax > 5.0001 ? 'over' : ''}">${(res(r).hmax || 0).toFixed(2)}m</b>${startNote(res(r))}${res(r).shaded ? ' · 앞 건물 그림자 반영' : ''}</div>
       ${r.fit ? `<div class="hint">테두리 ${Math.round(r.fit.from).toLocaleString('ko-KR')}㎡ → ${Math.round(r.fit.to).toLocaleString('ko-KR')}㎡로 줄임${r.fit.arch ? ` (대장 ${Math.round(r.fit.arch).toLocaleString('ko-KR')}㎡` + (r.fit.cut ? `에서 ${Math.round(r.fit.cut * 100)}% 더)` : ')') : r.fit.cut ? ` (${Math.round(r.fit.cut * 100)}%)` : ''}</div>` : ''}
       ${G.splitL(r.ll.map(([a, b]) => ensureProj().toXY(a, b))) ? `<label class="hint" style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" data-lsplit ${r.lsplit !== false ? 'checked' : ''} style="width:18px;height:18px;min-height:0"> ㄱ자로 보고 날개마다 용마루 따로</label>` : ''}
+      ${r.type !== 'L' ? `<button type="button" class="del halfBtn" data-act="ridge">↻ 용마루 방향 바꾸기 (지금 ${r.type === 'south' ? '가로 → 남향형' : '세로 → 인삼밭형'})</button>` : ''}
       <button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 넣음 ✓ (누르면 빼기)' : '+ 반줄 추가'}</button>
       <div class="hint dimRow">테두리 <input type="number" step="0.1" min="1" data-dim="L" value="${dimsOf(r).L.toFixed(1)}"> × <input type="number" step="0.1" min="1" data-dim="S" value="${dimsOf(r).S.toFixed(1)}"> m <button type="button" class="del" data-act="dims">치수 적용</button></div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">면적 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평) <span style="margin-left:auto">테두리 <button type="button" class="del" data-grow="0.5">+0.5m</button> <button type="button" class="del" data-grow="-0.5">−0.5m</button></span></div>
@@ -974,6 +975,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const gr = e.target.closest('[data-grow]');
     if (gr) { growRoof(r, +gr.dataset.grow); cur = r.id; }
     else if (a && a.dataset.act === 'reset') { r.off = []; }
+    else if (a && a.dataset.act === 'ridge') { r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'half') { r.half = !r.half; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'dims') { const L = +box.querySelector('[data-dim=L]').value, S = +box.querySelector('[data-dim=S]').value; if (!(L > 1 && S > 1)) return; setDims(r, Math.max(L, S), Math.min(L, S)); r.off = []; r.fit = null; cur = r.id; }
     else if (t) { r.type = t.dataset.type; cur = r.id; }
