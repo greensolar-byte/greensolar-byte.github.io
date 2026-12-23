@@ -72,7 +72,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 17:46</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 18:15</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -490,32 +490,39 @@ small{color:var(--mute)}
     }
     return out;
   }
+  function cleanPoly(P) {   // 일직선·되돌아가는 점(뾰족한 실선) 빼기
+    let Q = P.slice(), ch = true;
+    while (ch && Q.length > 3) { ch = false; for (let i = 0; i < Q.length; i++) { const p = Q[(i + Q.length - 1) % Q.length], c = Q[i], n = Q[(i + 1) % Q.length]; const cr = (c[0] - p[0]) * (n[1] - c[1]) - (c[1] - p[1]) * (n[0] - c[0]); if (Math.abs(cr) < 0.05 || Math.hypot(c[0] - p[0], c[1] - p[1]) < 0.02) { Q.splice(i, 1); ch = true; break; } } }
+    return Q;
+  }
+  // ㄱ자 판단: 테두리 상자의 네 모서리 중 하나만 크게 비어 있으면 ㄱ자 (작은 턱은 무시)
   function splitL(poly) {
-    if (!poly || poly.length < 6) return null;
-    const deg = buildingAngle(poly), a = -deg * RAD;
-    let R = poly.map(p => rot(p, a));
-    // 거의 일직선인 점은 빼기
-    const simp = []; for (let i = 0; i < R.length; i++) { const p = R[(i + R.length - 1) % R.length], c = R[i], n = R[(i + 1) % R.length]; const cr = (c[0] - p[0]) * (n[1] - c[1]) - (c[1] - p[1]) * (n[0] - c[0]), l = Math.hypot(c[0] - p[0], c[1] - p[1]) * Math.hypot(n[0] - c[0], n[1] - c[1]); if (Math.abs(cr) > l * 0.05) simp.push(c); }
-    R = simp; if (R.length !== 6) return null;
-    for (let i = 0; i < 6; i++) { const p = R[i], q = R[(i + 1) % 6], ang = Math.abs(Math.atan2(q[1] - p[1], q[0] - p[0]) / RAD) % 90; if (Math.min(ang, 90 - ang) > 6) return null; }
-    const sg = Math.sign(area(R));
-    const refl = R.filter((c, i) => { const p = R[(i + 5) % 6], n = R[(i + 1) % 6]; return Math.sign((c[0] - p[0]) * (n[1] - c[1]) - (c[1] - p[1]) * (n[0] - c[0])) === -sg; });
-    if (refl.length !== 1) return null;
-    const [rx, ry] = refl[0], bbox = P => { const xs = P.map(p => p[0]), ys = P.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
-    const rectOf = P => { const [x0, y0, x1, y1] = bbox(P); return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]; };
-    const asp = P => { const [x0, y0, x1, y1] = bbox(P), w = x1 - x0, h = y1 - y0; return Math.max(w, h) / Math.max(1e-6, Math.min(w, h)); };
-    const [X0, Y0, X1, Y1] = bbox(R), sw = R.map(p => [p[1], p[0]]);
-    const span = (ax, v) => { const iv = ax === 1 ? scan(R, v) : scan(sw, v); return iv.length ? [Math.min(...iv.map(t => t[0])), Math.max(...iv.map(t => t[1]))] : null; };
-    const pieceX = (xa, xb) => { const sp = span(0, (xa + xb) / 2); return sp && [[xa, sp[0]], [xb, sp[0]], [xb, sp[1]], [xa, sp[1]]]; };
-    const pieceY = (ya, yb) => { const sp = span(1, (ya + yb) / 2); return sp && [[sp[0], ya], [sp[1], ya], [sp[1], yb], [sp[0], yb]]; };
-    const cands = [[pieceX(X0, rx), pieceX(rx, X1)], [pieceY(Y0, ry), pieceY(ry, Y1)]].filter(pr => pr.every(P => P && Math.abs(area(P)) > 4));
+    if (!poly || poly.length < 5) return null;
+    const deg = buildingAngle(poly), a = -deg * RAD, R = poly.map(p => rot(p, a));
+    const xs = R.map(p => p[0]), ys = R.map(p => p[1]), X0 = Math.min(...xs), X1 = Math.max(...xs), Y0 = Math.min(...ys), Y1 = Math.max(...ys), W = X1 - X0, H = Y1 - Y0;
+    if (W < 8 || H < 8) return null;
+    const notches = [];
+    for (const [cx, sx] of [[X0, 1], [X1, -1]]) for (const [cy, sy] of [[Y0, 1], [Y1, -1]]) {
+      const runX = off => { const y = cy + sy * off; let t = 0; while (t < W && !inPoly(R, cx + sx * (t + 0.25), y)) t += 0.25; return t; };
+      const runY = off => { const x = cx + sx * off; let t = 0; while (t < H && !inPoly(R, x, cy + sy * (t + 0.25))) t += 0.25; return t; };
+      const nx = Math.min(runX(1.5), runX(3)), ny = Math.min(runY(1.5), runY(3));
+      if (nx >= 3 && ny >= 3 && nx < W - 3 && ny < H - 3 && nx * ny >= 0.06 * W * H) {
+        let out = 0, tot = 0; for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) { tot++; if (!inPoly(R, cx + sx * nx * i / 6, cy + sy * ny * j / 6)) out++; }
+        if (out / tot > 0.85) notches.push({ rx: cx + sx * nx, ry: cy + sy * ny });
+      }
+    }
+    if (notches.length !== 1) return null;
+    const { rx, ry } = notches[0], bb = P => { const a2 = P.map(p => p[0]), b2 = P.map(p => p[1]); return [Math.min(...a2), Math.min(...b2), Math.max(...a2), Math.max(...b2)]; };
+    const asp = P => { const [x0, y0, x1, y1] = bb(P), w = x1 - x0, h = y1 - y0; return Math.max(w, h) / Math.max(1e-6, Math.min(w, h)); };
+    const cands = [[clipHalf(R, 0, rx, true), clipHalf(R, 0, rx, false)], [clipHalf(R, 1, ry, true), clipHalf(R, 1, ry, false)]]
+      .map(pr => pr.map(cleanPoly)).filter(pr => pr.every(P => P.length >= 3 && Math.abs(area(P)) > 20));
     if (!cands.length) return null;
     cands.sort((A, B) => Math.min(asp(B[0]), asp(B[1])) - Math.min(asp(A[0]), asp(A[1])));
     return cands[0].map(P => P.map(p => rot(p, -a)));
   }
   function layoutRoofL(poly, opt) {
     const wings = splitL(poly); if (!wings) return null;
-    const ys = wings.map(w => w.reduce((s, p) => s + p[1], 0) / 4), order = [0, 1].sort((i, j) => ys[i] - ys[j]);
+    const ys = wings.map(w => w.reduce((s, p) => s + p[1], 0) / w.length), order = [0, 1].sort((i, j) => ys[i] - ys[j]);
     const shade = (opt.shade || []).slice(), parts = [];
     for (const i of order) { const r = layoutRoof(wings[i], Object.assign({}, opt, { shade, ridge: 'long', ridgeF: null })); parts[i] = r; shade.push(...(r.shadeLines || [])); }
     const mods = [].concat(...parts.map(r => r.modules)), groups = [].concat(...parts.map(r => r.groups || []));
