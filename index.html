@@ -70,7 +70,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:48</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:59</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1121,7 +1121,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   });
   // ========== 회사 도곽 (A3 가로) : PDF / DXF 공통 ==========
   const SH = { W: 420, H: 297, O: [10, 10, 410, 287], I: [17, 17, 403, 280], TB: 246, NOTE: 242, DA: [19, 19, 401, 236] };
-  const SCALES = [100, 150, 200, 250, 300, 400, 500, 600, 750, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000];
+  const SCALES = [...Array.from({ length: 19 }, (_, i) => 100 + i * 50), ...Array.from({ length: 21 }, (_, i) => 1000 + i * 100), 3500, 4000, 5000, 6000, 7500, 10000];
   const COMPANY = ['충남 계룡시 두마면 입암길 76-33', 'T. 1551-0176', 'F. 042-223-0175', 'greeneng0178@naver.com'];
   const NOTE_TXT = '본 설계 용량은 위성사진을 기초로 작성하였으며 실제 건물의 형태, 높이 및 지붕경사등에 따라 증감할 수 있습니다.';
   function today() { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; }
@@ -1132,7 +1132,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     excls.forEach(e => e.ll.forEach(([a, b]) => pts.push(P.toXY(a, b))));
     const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
     const [dx0, dy0, dx1, dy1] = SH.DA, dw = dx1 - dx0, dh = dy1 - dy0;
-    const need = Math.max((x1 - x0) * 1.3 * 1000 / dw, (y1 - y0) * 1.3 * 1000 / dh, 1);
+    const need = Math.max((x1 - x0) * 1.1 * 1000 / dw, (y1 - y0) * 1.1 * 1000 / dh, 1);
     const s = SCALES.find(v => v >= need) || Math.ceil(need / 1000) * 1000;
     const gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, cx = (dx0 + dx1) / 2, cy = (dy0 + dy1) / 2, f = 1000 / s;
     const toS = ([x, y]) => [cx + (x - gx) * f, cy - (y - gy) * f];
@@ -1164,7 +1164,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   function sheetTexts() {
     const n = roofs.reduce((a, r) => a + r.count, 0);
-    return { addr: ($('title').value || $('addr').value || '').trim(), cap: `${G.MOD.watt}W x ${n}EA = ${fmtKW(n)}kW`, name: ($('drawer').value || '').trim(), n };
+    return { addr: ($('title').value || $('addr').value || '').trim(), cap: `${G.MOD.watt}W x ${n}EA = ${Math.round(n * G.MOD.watt / 1000)}kW`, name: ($('drawer').value || '').trim(), n };
   }
   // ---- PDF용 도곽 그림 (200dpi) ----
   async function drawSheetA3() {
@@ -1181,8 +1181,10 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const poly = (pts, fill, stroke, lw, dash) => { g.beginPath(); pts.forEach((p, i) => { const q = G0.toS(p); i ? g.lineTo(X(q[0]), X(q[1])) : g.moveTo(X(q[0]), X(q[1])); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.setLineDash(dash || []); g.strokeStyle = stroke; g.lineWidth = X(lw); g.stroke(); g.setLineDash([]); } };
     excls.forEach(e => poly(e.ll.map(([a, b]) => G0.P.toXY(a, b)), 'rgba(255,40,40,.25)', '#ff2828', 0.25, [X(1), X(0.6)]));
     roofs.forEach(r => {
-      poly(r.ll.map(([a, b]) => G0.P.toXY(a, b)), null, '#ff1e1e', 0.45);
-      ((r.result && r.result.live) || []).forEach(m => poly(m.pts, 'rgba(150,40,255,.42)', '#ff00ff', 0.16));
+      const res = r.result || {};
+      poly(r.ll.map(([a, b]) => G0.P.toXY(a, b)), null, '#ff1e1e', 0.4);
+      (res.inners || [res.inner]).forEach(q => q && q.length && poly(q, null, '#ff1e1e', 0.25));
+      (res.live || []).forEach(m => poly(m.pts, null, '#ff00ff', 0.22));
     });
     // 북쪽 표시
     { const nx = dx1 - 12, ny = dy0 + 14; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = X(0.3); g.beginPath(); g.arc(X(nx), X(ny), X(6), 0, 7); g.fill(); g.stroke(); g.fillStyle = '#000'; g.beginPath(); g.moveTo(X(nx), X(ny - 5)); g.lineTo(X(nx + 2.6), X(ny + 3)); g.lineTo(X(nx), X(ny + 1.5)); g.lineTo(X(nx - 2.6), X(ny + 3)); g.closePath(); g.fill(); txt('N', nx, ny - 8.5, 3.2, { bold: true, align: 'center' }); }
@@ -1201,8 +1203,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     g.lineWidth = X(0.4); L(i0, t0, i2, t0); g.lineWidth = X(0.25);
     L(i0, tm, c1, tm); L(c1, t0, c1, i3); L(c2, t0, c2, i3); L(c3, t0, c3, i3); L(c1, tm, c3, tm); L(c2, 271.5, c3, 271.5);
     [266, 282, 300].forEach(x => L(x, tm, x, i3));
-    txt(T.addr, i0 + 4, (t0 + tm) / 2 + 0.5, 8.2);
-    txt(T.cap, i0 + 4, (tm + i3) / 2 + 0.5, 8.2);
+    txt(T.addr, i0 + 4, (t0 + tm) / 2 + 0.5, 8.6, { bold: true });
+    txt(T.cap, i0 + 4, (tm + i3) / 2 + 0.5, 8.6, { bold: true });
     txt('Name', (c1 + c2) / 2, (t0 + tm) / 2, 3.4, { bold: true, align: 'center' }); txt(T.name, (c2 + c3) / 2, (t0 + tm) / 2, 5.2, { bold: true, align: 'center' });
     txt('Date', (c1 + c2) / 2, 267.5, 3.4, { bold: true, align: 'center' }); txt(today(), (c1 + c2) / 2, 275.5, 2.7, { align: 'center' });
     [['Ver.', 259], ['Paper', 274], ['Scale', 291], ['View', 312.5]].forEach(([s, x]) => txt(s, x, 267.3, 3.2, { bold: true, align: 'center' }));
