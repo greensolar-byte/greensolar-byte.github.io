@@ -67,7 +67,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:41</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:47</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -100,7 +100,7 @@ small{color:var(--mute)}
     <details class="help"><summary>사용법</summary><ul>
       <li>그린 선(건축선)에서 0.5m 안쪽부터 배치</li>
       <li>하늘색 점선 = 용마루 (그린 테두리의 긴 변 방향) · 가로면 남향형, 세로면 인삼밭형 · 점선을 누르면 90° 돌아감 · 가운데 ◆를 끌면 용마루 위치 이동</li>
-      <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · ✥ 오른쪽 클릭: 지붕 지우기</li>
+      <li>지붕 위쪽 ✥ 끌기: 테두리 전체 옮기기 · 오른쪽 위 빨간 ✕: 지붕 지우기</li>
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
       <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
       <li>경사 지붕 인삼밭형은 2·3단 기준 간격, 슬라브는 단수 자유</li>
@@ -672,6 +672,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   const markerImg = c => new K.MarkerImage(dot(c), new K.Size(16, 16), { offset: new K.Point(8, 8) });
   const moveImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="#fff" stroke="#1d2bd8" stroke-width="2"/><path d="M15 5l3.5 4h-2.3v4.8H21V11.5l4 3.5-4 3.5v-2.3h-4.8V21h2.3L15 25l-3.5-4h2.3v-4.8H9v2.3L5 15l4-3.5v2.3h4.8V9h-2.3z" fill="#1d2bd8"/></svg>'), new K.Size(26, 26), { offset: new K.Point(13, 36) });
   const ridgeImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect x="4" y="4" width="12" height="12" transform="rotate(45 10 10)" fill="#00e5ff" stroke="#003c48" stroke-width="1.5"/></svg>'), new K.Size(20, 20), { offset: new K.Point(10, 10) });
+  const delImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="11" fill="#e5241b" stroke="#fff" stroke-width="2"/><path d="M7.5 7.5l9 9M16.5 7.5l-9 9" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>'), new K.Size(24, 24), { offset: new K.Point(-4, 28) });
   const midImg = () => new K.MarkerImage('data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="#ffd400" fill-opacity=".55" stroke="#000" stroke-width="1"/></svg>'), new K.Size(12, 12), { offset: new K.Point(6, 6) });
   // 점 찍기용 커서: 위성사진 위에서도 잘 보이게 흰 테두리 십자 + 가운데 빈 원
   const CROSS = 'url("data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="33" height="33"><g fill="none" stroke-linecap="round"><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#fff" stroke-width="4"/><path d="M16.5 1v11M16.5 21v11M1 16.5h11M21 16.5h11" stroke="#ff2d2d" stroke-width="2"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#fff" stroke-width="3"/><circle cx="16.5" cy="16.5" r="3.5" stroke="#ff2d2d" stroke-width="1.5"/></g></svg>') + '") 16 16, crosshair';
@@ -808,6 +809,13 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       });
       r.shapes.markers.push(mid);
     });
+    // 오른쪽 위 빨간 X: 누르면 이 지붕 지우기 (항상 보임)
+    {
+      const ne = r.ll.reduce((a, p) => (p[0] * 1.3 + p[1]) > (a[0] * 1.3 + a[1]) ? p : a, r.ll[0]);
+      const xm = new K.Marker({ map, position: new K.LatLng(ne[0], ne[1]), image: delImg(), zIndex: 8, title: '이 지붕 지우기' });
+      K.event.addListener(xm, 'click', () => { if (!confirm('이 지붕을 지울까요?')) return; clearShapes(r); roofs = roofs.filter(x => x !== r); cur = roofs.length ? roofs[roofs.length - 1].id : null; drawAll(); renderList(); save(); });
+      r.shapes.markers.push(xm);
+    }
     // 가운데 ✥ 손잡이: 끌면 테두리 전체가 옮겨짐 (위성사진에 맞추기)
     if (on) {
       const top = r.ll.reduce((a, p) => p[0] > a[0] ? p : a, r.ll[0]), c = [top[0], top[1]];
