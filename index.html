@@ -69,7 +69,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 15:59</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.23 16:29</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -95,6 +95,7 @@ small{color:var(--mute)}
       <div class="hd"><b style="color:#d01818">찾은 땅 (빨간 테두리)</b></div>
       <div class="hint" id="parcelInfo" style="color:var(--ink)"></div>
       <div id="bldList"></div>
+      <div class="hint" style="display:flex;align-items:center;gap:6px;margin-top:8px">[지붕으로] 테두리를 대장 면적보다 <input type="number" id="shrinkPct" min="0" max="30" step="1" value="5" style="width:64px;min-height:32px;padding:3px 6px">% 더 줄이기</div>
       <button type="button" class="out" id="parcelRoof" style="width:100%;margin-top:8px">이 땅 전체에 배치하기 (토지·주차장용)</button>
     </div>
 
@@ -106,7 +107,7 @@ small{color:var(--mute)}
       <li>[지붕으로]·[이 땅 전체에 배치하기]를 다시 누르면 그 배치가 빠짐</li>
       <li>최고 높이 5m 이하 · 시작 0.8m 이상 (뒤 묶음은 올려서 간격을 줄이기도 함) · 묶음 사이 25° 그림자</li>
       <li>경사 지붕 인삼밭형은 2·3단 기준 간격, 슬라브는 단수 자유</li>
-      <li>[지붕으로]: 건물 도형을 대장 건축면적에 맞춰 크기 보정 (모양·방향 그대로)</li>
+      <li>[지붕으로]: 도형·대장 면적 중 작은 쪽에서 설정한 %만큼 더 줄여서 테두리로 씀 (모양·방향 그대로, 키우지 않음)</li>
       <li>테두리 치수: 세움터 현황도 치수(예: 48 × 10)를 넣고 [치수 적용] → 그 크기 직사각형으로 바뀜, ✥로 위치 맞추기</li>
       <li>모서리 점 끌기: 모양 그대로 키우기·줄이기 · 변 가운데 점: 그 변을 평행하게 밀기 · 점 오른쪽 클릭: 삭제</li>
       <li>앞(남쪽) 건물 모듈의 25° 그림자를 뒤 건물 배치에 반영 (처마 높이가 같다고 봄)</li>
@@ -120,8 +121,11 @@ small{color:var(--mute)}
     <h2>3. 저장</h2>
     <label for="title">배치도에 들어갈 현장 이름</label>
     <input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다">
-    <button type="button" class="pri big" id="saveBtn" disabled>배치도 그림 저장 (PNG)</button>
-    <div class="hint">저장한 그림을 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</div>
+    <label for="drawer">도면 작성자 (Name)</label>
+    <input id="drawer" placeholder="예: S.W.LIM">
+    <button type="button" class="pri big" id="saveBtn" disabled>배치도 저장 (PDF)</button>
+    <button type="button" class="out" id="dxfBtn" disabled style="width:100%;margin-top:8px">캐드 도면 저장 (DXF)</button>
+    <div class="hint">저장한 PDF를 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</div>
     <div class="hint" id="saveMsg" role="status"></div>
   </aside>
 </div>
@@ -599,13 +603,15 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     // 건축선 그대로 테두리로 쓰고, 그 선에서 0.5m 안쪽부터 배치
     let ll = it.ll.map(p => p.slice()), fit = null;
     // 대장 건축면적에 맞춰 테두리 크기 보정 (모양·방향·가운데는 그대로)
-    if (it.arch > 0 && it.gis > 0) {
-      const k = Math.sqrt(it.arch / it.gis);
-      if (k > 0.6 && k < 1.6 && Math.abs(k - 1) > 0.005) {
+    // 보수적으로: 도형·대장 면적 중 작은 쪽에서 설정한 %만큼 더 줄임 (키우지는 않음)
+    const cut = Math.min(30, Math.max(0, +(($('shrinkPct') || {}).value || 0))) / 100;
+    if (it.gis > 0) {
+      const base = it.arch > 0 && it.arch / it.gis > 0.4 ? Math.min(it.arch, it.gis) : it.gis, target = base * (1 - cut), k = Math.sqrt(target / it.gis);
+      if (k < 0.995) {
         const xy = it.ll.map(([a, b]) => P0.toXY(a, b)), A = G.area(xy);
         let cx = 0, cy = 0; for (let i = 0; i < xy.length; i++) { const [x0, y0] = xy[i], [x1, y1] = xy[(i + 1) % xy.length], c = x0 * y1 - x1 * y0; cx += (x0 + x1) * c; cy += (y0 + y1) * c; }
         cx /= 6 * A; cy /= 6 * A;
-        ll = xy.map(([x, y]) => P0.toLL(cx + (x - cx) * k, cy + (y - cy) * k)); fit = { from: it.gis, to: it.arch };
+        ll = xy.map(([x, y]) => P0.toLL(cx + (x - cx) * k, cy + (y - cy) * k)); fit = { from: it.gis, to: target, arch: it.arch, cut };
       }
     }
     toggleSrc(srcKey('b', it.ll), ll, fit);
@@ -897,7 +903,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         ${r.rows && r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.PITCH[+r.rows].toFixed(1)} (기준)" value="${esc(r.pitch || '')}"></div>` : ''}` : ''}
       </div>
       <div class="hint">최고 높이 <b class="${res(r).hmax > 5.0001 ? 'over' : ''}">${(res(r).hmax || 0).toFixed(2)}m</b>${startNote(res(r))}${res(r).shaded ? ' · 앞 건물 그림자 반영' : ''}</div>
-      ${r.fit ? `<div class="hint">대장 건축면적 ${Math.round(r.fit.to).toLocaleString('ko-KR')}㎡에 맞춰 테두리 보정 (도형 ${Math.round(r.fit.from).toLocaleString('ko-KR')}㎡)</div>` : ''}
+      ${r.fit ? `<div class="hint">테두리 ${Math.round(r.fit.from).toLocaleString('ko-KR')}㎡ → ${Math.round(r.fit.to).toLocaleString('ko-KR')}㎡로 줄임${r.fit.arch ? ` (대장 ${Math.round(r.fit.arch).toLocaleString('ko-KR')}㎡` + (r.fit.cut ? `에서 ${Math.round(r.fit.cut * 100)}% 더)` : ')') : r.fit.cut ? ` (${Math.round(r.fit.cut * 100)}%)` : ''}</div>` : ''}
       <div class="hint dimRow">테두리 <input type="number" step="0.1" min="1" data-dim="L" value="${dimsOf(r).L.toFixed(1)}"> × <input type="number" step="0.1" min="1" data-dim="S" value="${dimsOf(r).S.toFixed(1)}"> m <button type="button" class="del" data-act="dims">치수 적용</button></div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">면적 ${Math.round(r.area || 0).toLocaleString('ko-KR')}㎡ (${Math.round((r.area || 0) / 3.3058).toLocaleString('ko-KR')}평) <span style="margin-left:auto">테두리 <button type="button" class="del" data-grow="0.5">+0.5m</button> <button type="button" class="del" data-grow="-0.5">−0.5m</button></span></div>
       ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length ? `<div class="hint">손으로 뺀 모듈 ${(r.off || []).filter(k => (res(r).modules || []).some(m => m.key === k && !m.excl)).length}장 <button type="button" class="del" data-act="reset">다시 모두 넣기</button></div>` : ''}
@@ -905,7 +911,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     $('excls').innerHTML = excls.length ? '<h2 style="margin-top:14px">빼는 영역</h2>' + excls.map((e, i) => `<div class="bld" data-ex="${e.id}"><span><b style="color:#c01818">빼기 ${i + 1}</b></span><span style="display:flex;align-items:center;gap:6px">이격 <input type="number" step="0.1" min="0" data-exm value="${esc(e.margin)}" style="width:70px;min-height:34px;padding:4px 6px">m <button type="button" class="del" data-exdel>삭제</button></span></div>`).join('') + '<div class="hint">벤틸레이터는 이격 1.0m</div>' : '';
     const n = roofs.reduce((s, r) => s + r.count, 0);
     $('total').innerHTML = roofs.length ? `합계 <b>${n.toLocaleString('ko-KR')}</b>장 · <b>${fmtKW(n)}</b>kW <small>(650W × ${n}장)</small>` : '';
-    $('saveBtn').disabled = !n;
+    $('saveBtn').disabled = !n; $('dxfBtn').disabled = !n;
     srcBtns();
   }
   $('roofs').addEventListener('click', e => {
@@ -942,6 +948,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     drawExcl(); drawAll(); renderList();
     if (fromFile) save();
   }
+  try { setTimeout(() => { const sp = localStorage.getItem('gsShrink'); if (sp != null && $('shrinkPct')) $('shrinkPct').value = sp; $('shrinkPct') && $('shrinkPct').addEventListener('change', () => { try { localStorage.setItem('gsShrink', $('shrinkPct').value); } catch (e) {} }); }, 0); } catch (e) {}
+  try { setTimeout(() => { const d = localStorage.getItem('gsDrawer'); if (d && $('drawer')) $('drawer').value = d; }, 0); } catch (e) {}
   function restore() { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) load(s); else renderList(); } catch (e) { renderList(); } }
   window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state };
 
@@ -1026,21 +1034,249 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     return null;
   }
   $('saveBtn').addEventListener('click', async () => {
-    const c = await drawSheet(), png = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/png'))).arrayBuffer());
+    $('saveMsg').textContent = '배치도를 만드는 중… (위성사진을 받는 데 몇 초 걸립니다)';
+    try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
+    const { c } = await drawSheetA3(), jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))).arrayBuffer());
     const n = roofs.reduce((a, r) => a + r.count, 0);
     const info = Object.assign({ modules: n, kw: Math.round(n * KW * 100) / 100, watt: G.MOD.watt }, state());
-    const bytes = withInfo(png, info);
-    const name = ('배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.png');
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+    const bytes = pdfFromJpeg(jpg, c.width, c.height, info);
+    const name = ('배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.pdf');
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $('saveMsg').textContent = '저장했습니다: ' + name;
-    window.__lastPng = bytes;
+    window.__lastPdf = bytes;
   });
+  // ========== 회사 도곽 (A3 가로) : PDF / DXF 공통 ==========
+  const SH = { W: 420, H: 297, O: [10, 10, 410, 287], I: [17, 17, 403, 280], TB: 246, NOTE: 242, DA: [19, 19, 401, 236] };
+  const SCALES = [100, 150, 200, 250, 300, 400, 500, 600, 750, 1000, 1200, 1500, 2000, 2500, 3000, 4000, 5000, 7500, 10000];
+  const COMPANY = ['충남 계룡시 두마면 입암길 76-33', 'T. 1551-0176', 'F. 042-223-0175', 'greeneng0178@naver.com'];
+  const NOTE_TXT = '본 설계 용량은 위성사진을 기초로 작성하였으며 실제 건물의 형태, 높이 및 지붕경사등에 따라 증감할 수 있습니다.';
+  function today() { const d = new Date(); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; }
+  // 그림 영역에 모든 지붕이 들어가는 축척과 좌표 변환 (m → 도곽 mm, y 아래로)
+  function sheetGeom() {
+    const P = ensureProj(), pts = [];
+    roofs.forEach(r => r.ll.forEach(([a, b]) => pts.push(P.toXY(a, b))));
+    excls.forEach(e => e.ll.forEach(([a, b]) => pts.push(P.toXY(a, b))));
+    const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+    const [dx0, dy0, dx1, dy1] = SH.DA, dw = dx1 - dx0, dh = dy1 - dy0;
+    const need = Math.max((x1 - x0) * 1.3 * 1000 / dw, (y1 - y0) * 1.3 * 1000 / dh, 1);
+    const s = SCALES.find(v => v >= need) || Math.ceil(need / 1000) * 1000;
+    const gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, cx = (dx0 + dx1) / 2, cy = (dy0 + dy1) / 2, f = 1000 / s;
+    const toS = ([x, y]) => [cx + (x - gx) * f, cy - (y - gy) * f];
+    const toM = ([sx, sy]) => [gx + (sx - cx) / f, gy - (sy - cy) / f];
+    return { P, s, gx, gy, cx, cy, f, toS, toM };
+  }
+  // 브이월드 위성사진 타일을 이어 붙임 (그림 영역 전체)
+  let satCache = null;
+  async function satellite(G0) {
+    const [dx0, dy0, dx1, dy1] = SH.DA, nw = G0.P.toLL(...G0.toM([dx0, dy0])), se = G0.P.toLL(...G0.toM([dx1, dy1]));
+    const key = [nw, se].flat().map(v => v.toFixed(6)).join(',');
+    if (satCache && satCache.key === key) return satCache;
+    const wp = (lat, lng, z) => { const n = 256 * 2 ** z, s = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360 * n, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * n]; };
+    const ll = (x, y, z) => { const n = 256 * 2 ** z; return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI, x / n * 360 - 180]; };
+    const load = u => new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = u; });
+    for (let z = 19; z >= 14; z--) {
+      const a = wp(nw[0], nw[1], z), b = wp(se[0], se[1], z), tx0 = Math.floor(a[0] / 256), ty0 = Math.floor(a[1] / 256), tx1 = Math.floor(b[0] / 256), ty1 = Math.floor(b[1] / 256);
+      const cnt = (tx1 - tx0 + 1) * (ty1 - ty0 + 1); if (cnt > 160) continue;
+      const cv = document.createElement('canvas'); cv.width = (tx1 - tx0 + 1) * 256; cv.height = (ty1 - ty0 + 1) * 256;
+      const g = cv.getContext('2d'); g.fillStyle = '#9aa29a'; g.fillRect(0, 0, cv.width, cv.height);
+      const jobs = []; let bad = 0;
+      for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push(load(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${z}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, (tx - tx0) * 256, (ty - ty0) * 256); else bad++; }));
+      await Promise.all(jobs);
+      if (bad > cnt * 0.3 && z > 16) continue;
+      satCache = { key, cv, nw: ll(tx0 * 256, ty0 * 256, z), se: ll((tx1 + 1) * 256, (ty1 + 1) * 256, z), ok: bad < cnt };
+      return satCache;
+    }
+    return null;
+  }
+  function sheetTexts() {
+    const n = roofs.reduce((a, r) => a + r.count, 0);
+    return { addr: ($('title').value || $('addr').value || '').trim(), cap: `${G.MOD.watt}W x ${n}EA = ${fmtKW(n)}kW`, name: ($('drawer').value || '').trim(), n };
+  }
+  // ---- PDF용 도곽 그림 (200dpi) ----
+  async function drawSheetA3() {
+    const k = 200 / 25.4, c = document.createElement('canvas'); c.width = Math.round(SH.W * k); c.height = Math.round(SH.H * k);
+    const g = c.getContext('2d'), F = '"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif', G0 = sheetGeom(), T = sheetTexts();
+    const X = v => v * k, L = (x0, y0, x1, y1) => { g.beginPath(); g.moveTo(X(x0), X(y0)); g.lineTo(X(x1), X(y1)); g.stroke(); };
+    const txt = (s, x, y, mm, opt = {}) => { g.font = `${opt.bold ? '700 ' : ''}${X(mm)}px ${F}`; g.fillStyle = opt.color || '#000'; g.textAlign = opt.align || 'left'; g.textBaseline = 'middle'; g.fillText(s, X(x), X(y)); };
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+    // 위성사진 + 건축선 + 모듈 (그림 영역 안)
+    const [dx0, dy0, dx1, dy1] = SH.DA;
+    g.save(); g.beginPath(); g.rect(X(dx0), X(dy0), X(dx1 - dx0), X(dy1 - dy0)); g.clip();
+    const sat = await satellite(G0);
+    if (sat) { const a = G0.toS(G0.P.toXY(...sat.nw)), b = G0.toS(G0.P.toXY(...sat.se)); g.imageSmoothingQuality = 'high'; g.drawImage(sat.cv, X(a[0]), X(a[1]), X(b[0] - a[0]), X(b[1] - a[1])); }
+    const poly = (pts, fill, stroke, lw, dash) => { g.beginPath(); pts.forEach((p, i) => { const q = G0.toS(p); i ? g.lineTo(X(q[0]), X(q[1])) : g.moveTo(X(q[0]), X(q[1])); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.setLineDash(dash || []); g.strokeStyle = stroke; g.lineWidth = X(lw); g.stroke(); g.setLineDash([]); } };
+    excls.forEach(e => poly(e.ll.map(([a, b]) => G0.P.toXY(a, b)), 'rgba(255,40,40,.25)', '#ff2828', 0.25, [X(1), X(0.6)]));
+    roofs.forEach(r => {
+      poly(r.ll.map(([a, b]) => G0.P.toXY(a, b)), null, '#ff1e1e', 0.45);
+      ((r.result && r.result.live) || []).forEach(m => poly(m.pts, 'rgba(150,40,255,.42)', '#ff00ff', 0.16));
+    });
+    // 북쪽 표시
+    { const nx = dx1 - 12, ny = dy0 + 14; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = X(0.3); g.beginPath(); g.arc(X(nx), X(ny), X(6), 0, 7); g.fill(); g.stroke(); g.fillStyle = '#000'; g.beginPath(); g.moveTo(X(nx), X(ny - 5)); g.lineTo(X(nx + 2.6), X(ny + 3)); g.lineTo(X(nx), X(ny + 1.5)); g.lineTo(X(nx - 2.6), X(ny + 3)); g.closePath(); g.fill(); txt('N', nx, ny - 8.5, 3.2, { bold: true, align: 'center' }); }
+    g.restore();
+    // 도곽 테두리와 구역 표시 (1~8, A~F)
+    g.strokeStyle = '#000'; const [o0, o1, o2, o3] = SH.O, [i0, i1, i2, i3] = SH.I;
+    g.lineWidth = X(0.25); g.strokeRect(X(o0), X(o1), X(o2 - o0), X(o3 - o1));
+    g.lineWidth = X(0.5); g.strokeRect(X(i0), X(i1), X(i2 - i0), X(i3 - i1));
+    g.lineWidth = X(0.2);
+    for (let i = 0; i < 8; i++) { const x = o0 + (o2 - o0) * i / 8, xm = x + (o2 - o0) / 16; if (i) { L(x, o1, x, i1); L(x, i3, x, o3); } txt(String(i + 1), xm, (o1 + i1) / 2, 3.2, { color: '#e600e6', align: 'center', bold: true }); txt(String(i + 1), xm, (o3 + i3) / 2, 3.2, { color: '#e600e6', align: 'center', bold: true }); }
+    for (let i = 0; i < 6; i++) { const y = o1 + (o3 - o1) * i / 6, ym = y + (o3 - o1) / 12, ch = 'ABCDEF'[i]; if (i) { L(o0, y, i0, y); L(i2, y, o2, y); } txt(ch, (o0 + i0) / 2, ym, 3.2, { color: '#e600e6', align: 'center', bold: true }); txt(ch, (o2 + i2) / 2, ym, 3.2, { color: '#e600e6', align: 'center', bold: true }); }
+    // 안내문
+    txt(NOTE_TXT, i0 + 8, SH.NOTE, 3.4, { color: '#222' });
+    // 표제란
+    const t0 = SH.TB, tm = 263, c1 = 230, c2 = 252, c3 = 325;
+    g.lineWidth = X(0.4); L(i0, t0, i2, t0); g.lineWidth = X(0.25);
+    L(i0, tm, c1, tm); L(c1, t0, c1, i3); L(c2, t0, c2, i3); L(c3, t0, c3, i3); L(c1, tm, c3, tm); L(c2, 271.5, c3, 271.5);
+    [266, 282, 300].forEach(x => L(x, tm, x, i3));
+    txt(T.addr, i0 + 4, (t0 + tm) / 2 + 0.5, 8.2);
+    txt(T.cap, i0 + 4, (tm + i3) / 2 + 0.5, 8.2);
+    txt('Name', (c1 + c2) / 2, (t0 + tm) / 2, 3.4, { bold: true, align: 'center' }); txt(T.name, (c2 + c3) / 2, (t0 + tm) / 2, 5.2, { bold: true, align: 'center' });
+    txt('Date', (c1 + c2) / 2, 267.5, 3.4, { bold: true, align: 'center' }); txt(today(), (c1 + c2) / 2, 275.5, 2.7, { align: 'center' });
+    [['Ver.', 259], ['Paper', 274], ['Scale', 291], ['View', 312.5]].forEach(([s, x]) => txt(s, x, 267.3, 3.2, { bold: true, align: 'center' }));
+    [['001', 259], ['A3', 274], [`1:${G0.s}`, 291]].forEach(([s, x]) => txt(s, x, 275.8, 3.3, { bold: true, align: 'center' }));
+    // 3각법 기호
+    { const vx = 305, vy = 275.8; g.lineWidth = X(0.2); g.beginPath(); g.moveTo(X(vx - 3.5), X(vy - 1.2)); g.lineTo(X(vx + 2), X(vy - 2.4)); g.lineTo(X(vx + 2), X(vy + 2.4)); g.lineTo(X(vx - 3.5), X(vy + 1.2)); g.closePath(); g.stroke(); g.beginPath(); g.arc(X(vx + 7), X(vy), X(2.4), 0, 7); g.stroke(); g.beginPath(); g.arc(X(vx + 7), X(vy), X(1.1), 0, 7); g.stroke(); L(vx + 3.8, vy, vx + 10.2, vy); L(vx + 7, vy - 3, vx + 7, vy + 3); }
+    // 회사 로고·연락처
+    await new Promise(ok => { const lg = new Image(); lg.onload = () => { const lh = 24, lw = lg.width * lh / lg.height; g.drawImage(lg, X(c3 + 3), X(t0 + 5), X(Math.min(lw, 36)), X(lh)); ok(); }; lg.onerror = ok; lg.src = 'data:image/png;base64,' + LOGO; });
+    COMPANY.forEach((s, i) => txt(s, c3 + 40, t0 + 6.5 + i * 7, 2.55, { bold: i === 0 }));
+    return { c, G0 };
+  }
+  // ---- 이미지 한 장짜리 PDF (A3 가로) ----
+  function pdfFromJpeg(jpg, w, h, info) {
+    const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+    const push = b => { const u = typeof b === 'string' ? enc.encode(b) : b; parts.push(u); len += u.length; };
+    const W = 1190.55, H = 841.89;
+    push('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+    if (info) push('%GSLAYOUT:' + btoa(unescape(encodeURIComponent(JSON.stringify(info)))) + '\n');
+    const obj = (n, body) => { offs[n] = len; push(`${n} 0 obj\n`); body(); push('\nendobj\n'); };
+    obj(1, () => push('<< /Type /Catalog /Pages 2 0 R >>'));
+    obj(2, () => push('<< /Type /Pages /Kids [3 0 R] /Count 1 >>'));
+    obj(3, () => push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>`));
+    obj(4, () => { push(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>\nstream\n`); push(jpg); push('\nendstream'); });
+    const cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(5, () => push(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(6, () => push('<< /Title (GreenSolar Layout) /Producer (GreenSolar) >>'));
+    const xref = len;
+    push(`xref\n0 7\n0000000000 65535 f \n${[1, 2, 3, 4, 5, 6].map(n => String(offs[n]).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+    const out = new Uint8Array(len); let p = 0; parts.forEach(u => { out.set(u, p); p += u.length; }); return out;
+  }
+  function pdfInfo(b) {
+    const head = new TextDecoder('latin1').decode(b.subarray(0, Math.min(b.length, 400000))), m = head.match(/%GSLAYOUT:([A-Za-z0-9+/=]+)/);
+    if (!m) return null; try { return JSON.parse(decodeURIComponent(escape(atob(m[1])))); } catch (e) { return null; }
+  }
+  // ---- 캐드 도면 (DXF R12, 단위 mm, 1:1 실치수, 북쪽이 위) ----
+  // 위성사진은 블록 SAT_PHOTO 하나(색 칸 SOLID)로, 회사 도곽은 그 축척에 맞춰 같이 그림
+  const ACI = (() => {
+    const t = [[0, 0, 0], [255, 0, 0], [255, 255, 0], [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255], [255, 255, 255], [128, 128, 128], [192, 192, 192]];
+    const lv = [255, 204, 153, 127, 76];
+    for (let i = 10; i < 250; i++) {
+      const h = Math.floor((i - 10) / 10) * 15, j = (i - 10) % 10, v = lv[Math.floor(j / 2)] / 255, sat = j % 2 ? 0.5 : 1;
+      const f = n => { const k = (n + h / 60) % 6; return v * (1 - sat * Math.max(0, Math.min(k, 4 - k, 1))); };
+      t.push([Math.round(f(5) * 255), Math.round(f(3) * 255), Math.round(f(1) * 255)]);
+    }
+    [51, 80, 105, 130, 190, 255].forEach(v => t.push([v, v, v]));
+    return t;
+  })();
+  const aciCache = new Map();
+  function nearAci(r, g, b) {
+    const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3); let v = aciCache.get(key); if (v != null) return v;
+    let best = 7, bd = 1e9; for (let i = 1; i < 256; i++) { if (i === 7) continue; const [R, G2, B] = ACI[i], d = 2 * (r - R) ** 2 + 4 * (g - G2) ** 2 + 3 * (b - B) ** 2; if (d < bd) { bd = d; best = i; } }
+    aciCache.set(key, best); return best;
+  }
+  async function makeDxf() {
+    const G0 = sheetGeom(), P = G0.P, T = sheetTexts(), s = G0.s, out = [];
+    const w = (...a) => out.push(...a.map(String));
+    const U = str => String(str).replace(/[^\x20-\x7e]/g, ch => '\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'));
+    // 모델 좌표(mm): 지붕 가운데를 기준으로 실치수
+    const mm = ([x, y]) => [Math.round((x - G0.gx) * 1000), Math.round((y - G0.gy) * 1000)];
+    const sm = ([sx, sy]) => [Math.round((sx - G0.cx) * s), Math.round(-(sy - G0.cy) * s)];   // 도곽 mm → 모델 mm
+    const layers = [['SAT_PHOTO', 7], ['FRAME', 7], ['FRAME_ZONE', 6], ['PARCEL', 1], ['ROOF', 1], ['EDGE_500', 8], ['MODULE', 6], ['MODULE_HALF', 6], ['RIDGE', 4], ['EXCLUDE', 1], ['TEXT', 7]];
+    w(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$DWGCODEPAGE', 3, 'ANSI_949', 9, '$INSUNITS', 70, 4, 0, 'ENDSEC');
+    w(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LTYPE', 70, 1, 0, 'LTYPE', 2, 'CONTINUOUS', 70, 0, 3, 'Solid line', 72, 65, 73, 0, 40, 0.0, 0, 'ENDTAB');
+    w(0, 'TABLE', 2, 'LAYER', 70, layers.length); layers.forEach(([n, c]) => w(0, 'LAYER', 2, n, 70, 0, 62, c, 6, 'CONTINUOUS')); w(0, 'ENDTAB');
+    w(0, 'TABLE', 2, 'STYLE', 70, 1, 0, 'STYLE', 2, 'KOR', 70, 0, 40, 0.0, 41, 1.0, 50, 0.0, 71, 0, 42, 1000, 3, 'malgun.ttf', 4, '', 0, 'ENDTAB', 0, 'ENDSEC');
+    const solid = (layer, x0, y0, x1, y1, c) => w(0, 'SOLID', 8, layer, 62, c, 10, x0, 20, y0, 30, 0, 11, x1, 21, y0, 31, 0, 12, x0, 22, y1, 32, 0, 13, x1, 23, y1, 33, 0);
+    // 그림을 색 칸으로 (가로로 같은 색은 한 칸으로 합침)
+    function pixBlock(img, X0, Y0, X1, Y1, cols, rows, layer, clear) {
+      const cv = document.createElement('canvas'); cv.width = cols; cv.height = rows; const g = cv.getContext('2d');
+      if (!clear) { g.fillStyle = '#fff'; g.fillRect(0, 0, cols, rows); } g.drawImage(img, 0, 0, cols, rows);
+      const d = g.getImageData(0, 0, cols, rows).data, cw = (X1 - X0) / cols, ch = (Y1 - Y0) / rows;
+      for (let r = 0; r < rows; r++) {
+        let start = 0, cur = -1;
+        const yT = Y1 - r * ch, yB = yT - ch;
+        for (let c = 0; c <= cols; c++) {
+          let a = -1; if (c < cols) { const i = (r * cols + c) * 4; a = d[i + 3] < 20 || (clear && d[i] > 235 && d[i + 1] > 235 && d[i + 2] > 235) ? 0 : nearAci(d[i], d[i + 1], d[i + 2]); }
+          if (a !== cur) { if (cur > 0) solid(layer, Math.round(X0 + start * cw), Math.round(yB), Math.round(X0 + c * cw), Math.round(yT), cur); cur = a; start = c; }
+        }
+      }
+    }
+    // 블록: 위성사진, 로고
+    w(0, 'SECTION', 2, 'BLOCKS');
+    const sat = await satellite(G0);
+    const [dx0, dy0, dx1, dy1] = SH.DA, A = sm([dx0, dy1]), B = sm([dx1, dy0]);
+    w(0, 'BLOCK', 8, 'SAT_PHOTO', 2, 'SAT_PHOTO', 70, 0, 10, 0, 20, 0, 30, 0, 3, 'SAT_PHOTO');
+    if (sat) {
+      // 그림 영역만 잘라서 (도곽 1mm 당 1칸)
+      const nwS = G0.toS(P.toXY(...sat.nw)), seS = G0.toS(P.toXY(...sat.se)), kx = sat.cv.width / (seS[0] - nwS[0]), ky = sat.cv.height / (seS[1] - nwS[1]);
+      const crop = { cv: sat.cv, src: true, sx: (dx0 - nwS[0]) * kx, sy: (dy0 - nwS[1]) * ky, sw: (dx1 - dx0) * kx, sh: (dy1 - dy0) * ky };
+      const cols = Math.round((dx1 - dx0) / 0.9), rows = Math.round((dy1 - dy0) / 0.9);
+      const cv = document.createElement('canvas'); cv.width = Math.round(crop.sw); cv.height = Math.round(crop.sh); cv.getContext('2d').drawImage(sat.cv, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, cv.width, cv.height);
+      pixBlock(cv, A[0], A[1], B[0], B[1], cols, rows, '0');
+    }
+    w(0, 'ENDBLK', 8, '0');
+    const lg = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/png;base64,' + LOGO; });
+    const c3 = 325, t0 = SH.TB;
+    w(0, 'BLOCK', 8, 'GS_LOGO', 2, 'GS_LOGO', 70, 0, 10, 0, 20, 0, 30, 0, 3, 'GS_LOGO');
+    if (lg) { const lh = 24, lw = Math.min(lg.width * lh / lg.height, 36), a = sm([c3 + 3, t0 + 5 + lh]), b = sm([c3 + 3 + lw, t0 + 5]); pixBlock(lg, a[0], a[1], b[0], b[1], Math.round(lw * 2.5), Math.round(lh * 2.5), '0', true); }
+    w(0, 'ENDBLK', 8, '0', 0, 'ENDSEC');
+    // 도형
+    w(0, 'SECTION', 2, 'ENTITIES');
+    w(0, 'INSERT', 8, 'SAT_PHOTO', 2, 'SAT_PHOTO', 10, 0, 20, 0, 30, 0);
+    const poly = (layer, pts, closed, conv) => { w(0, 'POLYLINE', 8, layer, 66, 1, 70, closed ? 1 : 0, 10, 0, 20, 0, 30, 0); pts.forEach(p => { const [x, y] = (conv || mm)(p); w(0, 'VERTEX', 8, layer, 10, x, 20, y, 30, 0); }); w(0, 'SEQEND', 8, layer); };
+    const line = (layer, a, b) => { const p = sm(a), q = sm(b); w(0, 'LINE', 8, layer, 10, p[0], 20, p[1], 30, 0, 11, q[0], 21, q[1], 31, 0); };
+    const text = (layer, sp, h, str, align) => { const [x, y] = sm(sp), hh = Math.round(h * s); if (align === 'c') w(0, 'TEXT', 8, layer, 7, 'KOR', 10, x, 20, y - hh / 2, 30, 0, 40, hh, 1, U(str), 72, 1, 11, x, 21, y - hh / 2, 31, 0); else w(0, 'TEXT', 8, layer, 7, 'KOR', 10, x, 20, y - hh / 2, 30, 0, 40, hh, 1, U(str)); };
+    roofs.forEach(r => {
+      const res = r.result || {}, xy = r.ll.map(([a, b]) => P.toXY(a, b));
+      poly('ROOF', xy, true);
+      if (res.inner && res.inner.length) poly('EDGE_500', res.inner, true);
+      (res.live || []).forEach(m => poly(m.half ? 'MODULE_HALF' : 'MODULE', m.pts, true));
+      const rl = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF); if (rl) poly('RIDGE', rl, false);
+    });
+    excls.forEach(e => poly('EXCLUDE', e.ll.map(([a, b]) => P.toXY(a, b)), true));
+    if (parcelLL) poly('PARCEL', parcelLL.map(([a, b]) => P.toXY(a, b)), true);
+    // 회사 도곽 (A3를 이 축척으로 키운 크기)
+    const [o0, o1, o2, o3] = SH.O, [i0, i1, i2, i3] = SH.I;
+    const rect = (layer, x0, y0, x1, y1) => poly(layer, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true, sm);
+    rect('FRAME', o0, o1, o2, o3); rect('FRAME', i0, i1, i2, i3);
+    for (let i = 0; i < 8; i++) { const x = o0 + (o2 - o0) * i / 8, xm = x + (o2 - o0) / 16; if (i) { line('FRAME', [x, o1], [x, i1]); line('FRAME', [x, i3], [x, o3]); } text('FRAME_ZONE', [xm, (o1 + i1) / 2], 3.2, String(i + 1), 'c'); text('FRAME_ZONE', [xm, (o3 + i3) / 2], 3.2, String(i + 1), 'c'); }
+    for (let i = 0; i < 6; i++) { const y = o1 + (o3 - o1) * i / 6, ym = y + (o3 - o1) / 12, ch = 'ABCDEF'[i]; if (i) { line('FRAME', [o0, y], [i0, y]); line('FRAME', [i2, y], [o2, y]); } text('FRAME_ZONE', [(o0 + i0) / 2, ym], 3.2, ch, 'c'); text('FRAME_ZONE', [(o2 + i2) / 2, ym], 3.2, ch, 'c'); }
+    text('TEXT', [i0 + 8, SH.NOTE], 3.2, NOTE_TXT);
+    const tm = 263, c1 = 230, c2 = 252;
+    line('FRAME', [i0, t0], [i2, t0]); line('FRAME', [i0, tm], [c1, tm]); [c1, c2, c3].forEach(x => line('FRAME', [x, t0], [x, i3])); line('FRAME', [c1, tm], [c3, tm]); line('FRAME', [c2, 271.5], [c3, 271.5]); [266, 282, 300].forEach(x => line('FRAME', [x, tm], [x, i3]));
+    text('TEXT', [i0 + 4, (t0 + tm) / 2], 7.5, T.addr); text('TEXT', [i0 + 4, (tm + i3) / 2], 7.5, T.cap);
+    text('TEXT', [(c1 + c2) / 2, (t0 + tm) / 2], 3.2, 'Name', 'c'); text('TEXT', [(c2 + c3) / 2, (t0 + tm) / 2], 5, T.name, 'c');
+    text('TEXT', [(c1 + c2) / 2, 267.5], 3.2, 'Date', 'c'); text('TEXT', [(c1 + c2) / 2, 275.5], 2.6, today(), 'c');
+    [['Ver.', 259], ['Paper', 274], ['Scale', 291], ['View', 312.5]].forEach(([t, x]) => text('TEXT', [x, 267.3], 3, t, 'c'));
+    [['001', 259], ['A3', 274], [`1:${s}`, 291]].forEach(([t, x]) => text('TEXT', [x, 275.8], 3.1, t, 'c'));
+    COMPANY.forEach((t, i) => text('TEXT', [c3 + 40, t0 + 6.5 + i * 7], 2.2, t));
+    w(0, 'INSERT', 8, 'FRAME', 2, 'GS_LOGO', 10, 0, 20, 0, 30, 0);
+    w(0, 'ENDSEC', 0, 'EOF');
+    return out.join('\r\n') + '\r\n';
+  }
+  $('dxfBtn').addEventListener('click', async () => {
+    const n = roofs.reduce((a, r) => a + r.count, 0); $('saveMsg').textContent = '도면을 만드는 중… (위성사진을 받는 데 몇 초 걸립니다)';
+    try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
+    const name = '배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + fmtKW(n) + 'kW.dxf';
+    const url = URL.createObjectURL(new Blob([await makeDxf()], { type: 'application/dxf' }));
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    $('saveMsg').textContent = '저장했습니다: ' + name;
+  });
+  window.__makeDxf = () => makeDxf(); window.__sheet = () => drawSheetA3();
   // 저장했던 배치도 그림을 끌어다 놓으면 다시 고칠 수 있음
   document.addEventListener('dragover', e => e.preventDefault());
   document.addEventListener('drop', async e => {
     e.preventDefault(); const f = e.dataTransfer.files[0]; if (!f || !map) return;
-    const info = readInfo(await f.arrayBuffer());
+    const buf = new Uint8Array(await f.arrayBuffer()), info = buf[0] === 0x25 ? pdfInfo(buf) : readInfo(buf.buffer);
     if (!info) { alert('이 화면에서 저장한 배치도 그림이 아닙니다.'); return; }
     load(info, true); $('saveMsg').textContent = '저장했던 배치도를 다시 열었습니다.';
   });
