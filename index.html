@@ -75,7 +75,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 16:10</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 16:19</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -535,10 +535,12 @@ small{color:var(--mute)}
       const nx = Math.min(runX(1.5), runX(3)), ny = Math.min(runY(1.5), runY(3));
       if (nx >= 3 && ny >= 3 && nx < W - 3 && ny < H - 3 && nx * ny >= 0.06 * W * H) {
         let out = 0, tot = 0; for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) { tot++; if (!inPoly(R, cx + sx * nx * i / 6, cy + sy * ny * j / 6)) out++; }
-        if (out / tot > 0.85) notches.push({ rx: cx + sx * nx, ry: cy + sy * ny });
+        if (out / tot > 0.85) notches.push({ rx: cx + sx * nx, ry: cy + sy * ny, a: nx * ny });
       }
     }
-    if (notches.length !== 1) return null;
+    // 큰 빈 모서리 하나 = ㄱ자 (작은 계단은 무시). 비슷한 크기가 둘 이상이면 ㄷ자 등이라 나누지 않음
+    notches.sort((p, q) => q.a - p.a);
+    if (!notches.length || (notches[1] && notches[1].a > notches[0].a * 0.4)) return null;
     const { rx, ry } = notches[0], bb = P => { const a2 = P.map(p => p[0]), b2 = P.map(p => p[1]); return [Math.min(...a2), Math.min(...b2), Math.max(...a2), Math.max(...b2)]; };
     const asp = P => { const [x0, y0, x1, y1] = bb(P), w = x1 - x0, h = y1 - y0; return Math.max(w, h) / Math.max(1e-6, Math.min(w, h)); };
     const cands = [[clipHalf(R, 0, rx, true), clipHalf(R, 0, rx, false)], [clipHalf(R, 1, ry, true), clipHalf(R, 1, ry, false)]]
@@ -711,10 +713,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         const g = f.geometry, polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
         const rg = polys.map(p => p[0]).sort((a, b) => b.length - a.length)[0]; if (!rg) continue;
         const cx = rg.reduce((a, c) => a + c[0], 0) / rg.length, cy = rg.reduce((a, c) => a + c[1], 0) / rg.length;
-        if (!inPoly(ring, cx, cy)) continue;   // 가운데가 이 땅 안에 있는 건물만
+        // 가운데가 이 땅 안이면 이 땅 건물, 아니어도 이 땅에 걸쳐 있으면 (여러 지번에 걸친 큰 건물) 같이 보여 줌
+        let cross = false;
+        if (!inPoly(ring, cx, cy)) {
+          const bx = rg.map(c => c[0]), by = rg.map(c => c[1]), x0 = Math.min(...bx), x1 = Math.max(...bx), y0 = Math.min(...by), y1 = Math.max(...by);
+          let hit = 0, tot = 0; for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const x = x0 + (x1 - x0) * (i + .5) / 16, y = y0 + (y1 - y0) * (j + .5) / 16; if (!inPoly(rg, x, y)) continue; tot++; if (inPoly(ring, x, y)) hit++; }
+          const pcx = ring.reduce((a, c) => a + c[0], 0) / ring.length, pcy = ring.reduce((a, c) => a + c[1], 0) / ring.length;
+          if (!(hit >= 2 || inPoly(rg, pcx, pcy))) continue;
+          cross = true;
+        }
         const ll = rg.map(([x, y]) => [y, x]); if (ll.length > 2 && ll[0][0] === ll[ll.length - 1][0] && ll[0][1] === ll[ll.length - 1][1]) ll.pop();
         const P = G.makeProj(ll[0][0], ll[0][1]), gis = Math.abs(G.area(ll.map(([a, b]) => P.toXY(a, b)))), pr = f.properties || {};
-        blds.push({ ll, gis, arch: +pr.archarea || 0, tot: +pr.totalarea || 0, name: [pr.bld_nm, pr.dong_nm].filter(Boolean).join(' '), flr: +pr.grnd_flr || 0 });
+        blds.push({ ll, gis, arch: +pr.archarea || 0, tot: +pr.totalarea || 0, name: [pr.bld_nm, pr.dong_nm].filter(Boolean).join(' '), flr: +pr.grnd_flr || 0, cross });
       }
       blds.sort((a, b) => b.gis - a.gis);
       blds.forEach((b, i) => {
@@ -724,7 +734,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         const tag = new K.CustomOverlay({ map, position: new K.LatLng(b.ll.reduce((a, c) => a + c[0], 0) / b.ll.length, b.ll.reduce((a, c) => a + c[1], 0) / b.ll.length), content: `<div class="lenTag" style="background:rgba(0,120,160,.85)">건물 ${i + 1}</div>`, zIndex: 3 });
         b.tag = tag; bldShapes.push(pg, tag);
       });
-      $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
+      $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}${b.cross ? ' <small style="color:#b25b00">· 옆 지번까지 걸친 건물</small>' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
         
         : '<div class="hint">이 땅에서 건물 정보를 찾지 못했습니다.</div>';
     } catch (e) { $('bldList').innerHTML = '<div class="hint">건물 정보를 불러오지 못했습니다.</div>'; }
