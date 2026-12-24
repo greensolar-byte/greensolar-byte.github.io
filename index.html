@@ -57,6 +57,9 @@ button:disabled{opacity:.45;cursor:default}
 .btnRow{display:flex;gap:6px;margin:8px 0}.btnRow .del{flex:1;min-height:36px}.roof .editing{font-size:12px;color:var(--acc);font-weight:700;margin-right:4px}.more{margin-top:6px}.more summary{cursor:pointer;font-size:13px;color:var(--mute);padding:4px 0}.roof:not(.on){padding-top:10px;padding-bottom:10px}.roof .cnt small{font-weight:500}
 .addrTip{background:#fff;border:1px solid #c9ccd6;border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.25);max-width:260px;color:#111}.addrTip small{color:#555}.addrBtns{display:flex;gap:6px;margin-top:6px}.addrTip button{font:inherit;font-size:12px;border:1px solid #c9ccd6;background:#f4f5f8;border-radius:6px;padding:3px 8px;cursor:pointer}
 .altNote{margin-top:8px;padding:8px 10px;border-radius:8px;background:#fff6e0;border:1px solid #f0c96b;color:#6b4a00;font-size:13px;line-height:1.5}.altNote button{margin-left:4px}
+.regBox{margin-top:12px;border-top:1px solid #e3e5ec;padding-top:10px}.regHd{font-weight:700;font-size:14px;margin-bottom:6px}.regHd small{font-weight:400;color:var(--mute)}
+.regChips{display:flex;flex-wrap:wrap;gap:6px}.chip{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#eef1f8;border:1px solid #d5dae8;color:#223}.chip.red{background:#ffecec;border-color:#f3b1b1;color:#b00000;font-weight:700}
+.ordin{border:1px solid #e3e5ec;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px;position:relative}.ordin small{color:var(--mute)}.ordLink{position:absolute;right:10px;top:8px;font-size:12px}.ordin details{margin-top:6px}.ordin summary{cursor:pointer;font-weight:600;color:#1d2bd8}.artText{font-size:12.5px;line-height:1.6;color:#222;margin-top:4px;max-height:320px;overflow:auto;background:#fafbfd;border-radius:6px;padding:6px 8px}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
 .roof .cnt b{font-size:16px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -75,7 +78,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 16:19</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 17:12</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -101,6 +104,7 @@ small{color:var(--mute)}
       <div class="hd"><b style="color:#d01818">찾은 땅 (빨간 테두리)</b></div>
       <div class="hint" id="parcelInfo" style="color:var(--ink)"></div>
       <div id="bldList"></div>
+      <div id="regBox" class="regBox" hidden></div>
       <div class="hint" style="display:flex;align-items:center;gap:6px;margin-top:8px">[지붕으로] 테두리를 대장 면적보다 <input type="number" id="shrinkPct" min="0" max="30" step="1" value="5" style="width:64px;min-height:32px;padding:3px 6px">% 더 줄이기</div>
       <button type="button" class="out" id="parcelRoof" style="width:100%;margin-top:8px">토지에 배치하기</button>
     </div>
@@ -656,6 +660,87 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       s.src = url + '&callback=' + cb; document.head.appendChild(s);
     });
   }
+  // ========== 땅 규제(용도지역 등)와 조례 태양광 조항 ==========
+  const LAW_OC = 'ehfkdoahd119';   // 국가법령정보 공동활용 OC (등록한 회사 IP에서만 동작)
+  const REG_LAYERS = [
+    ['LT_C_UQ111', '용도지역'], ['LT_C_UQ112', '용도지역'], ['LT_C_UQ113', '용도지역'], ['LT_C_UQ114', '용도지역'],
+    ['LT_C_UQ121', '지구'], ['LT_C_UQ123', '지구'], ['LT_C_UQ124', '지구'], ['LT_C_UQ125', '지구'], ['LT_C_UQ126', '지구'], ['LT_C_UQ128', '지구'], ['LT_C_UQ129', '지구'], ['LT_C_UQ130', '지구'],
+    ['LT_C_UQ141', '구역'], ['LT_C_UD801', '구역'], ['LT_C_AGRIXUE101', '농지'], ['LT_C_AGRIXUE102', '농지'], ['LT_C_UO301', '문화유산']
+  ];
+  const RED = /개발제한구역|농업진흥구역|자연환경보전지역|역사문화환경보존지역|보전녹지|생산녹지|보전관리지역|농림지역/;
+  async function regsAt(lat, lng) {
+    const base = 'https://api.vworld.kr/req/data?service=data&request=GetFeature&format=json&size=5&crs=EPSG:4326&geometry=false&attribute=true&key=' + VWORLD_KEY + '&domain=' + encodeURIComponent(location.origin) + '&geomFilter=' + encodeURIComponent('POINT(' + lng + ' ' + lat + ')');
+    const out = [];
+    await Promise.all(REG_LAYERS.map(async ([L, kind]) => {
+      try { const d = await jsonp(base + '&data=' + L), r = d && d.response; if (r && r.status === 'OK') r.result.featureCollection.features.forEach(f => { const n = (f.properties || {}).uname; if (n && !out.some(o => o.n === n)) out.push({ kind, n }); }); } catch (e) {}
+    }));
+    const order = ['용도지역', '지구', '구역', '농지', '문화유산'];
+    return out.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+  }
+  // 주소에서 찾을 조례 이름: 시·군(·자치구)의 도시계획/군계획 조례, 없으면 시·도 조례
+  function ordinTargets(addr) {
+    const t = String(addr || '').trim().split(/\s+/), sido = t[0] || '', s1 = t[1] || '';
+    const out = [];
+    if (/[시군구]$/.test(s1)) out.push({ org: s1, q: s1, sigg: true, sido });
+    if (/광역시$|특별시$|특별자치시$|특별자치도$/.test(sido) || !out.length) out.push({ org: sido, q: sido });
+    return out;
+  }
+  const lawCache = new Map();
+  async function lawJSON(u) {
+    if (lawCache.has(u)) return lawCache.get(u);
+    const p = fetch(u).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }); lawCache.set(u, p);
+    try { return await p; } catch (e) { lawCache.delete(u); throw e; }
+  }
+  async function findOrdin(tg) {
+    const nm = s => String(s || '').replace(/\s+/g, '');
+    for (const kind of ['도시계획 조례', '군계획 조례']) {
+      const j = await lawJSON('https://www.law.go.kr/DRF/lawSearch.do?OC=' + LAW_OC + '&target=ordin&type=JSON&display=50&query=' + encodeURIComponent(tg.q + ' ' + kind));
+      const l = j.OrdinSearch && j.OrdinSearch.law, a = !l ? [] : Array.isArray(l) ? l : [l];
+      const org = nm(tg.org), same = x => { const o = nm(x.지자체기관명); return tg.sigg ? o.endsWith(org) && o.startsWith(nm(tg.sido).slice(0, 2)) : o === org; };
+      const hit = a.find(x => same(x) && /(도시계획|군계획)조례$/.test(nm(x.자치법규명)));
+      if (hit) return hit;
+    }
+    return null;
+  }
+  async function ordinSolar(hit) {
+    const j = await lawJSON('https://www.law.go.kr/DRF/lawService.do?OC=' + LAW_OC + '&target=ordin&type=JSON&MST=' + hit.자치법규일련번호);
+    const L = j.LawService || {}, info = L.자치법규기본정보 || {};
+    const jo = [].concat((L.조문 || {}).조 || []);
+    const KEY = /태양광|재생에너지|신재생|발전시설|발전설비/;
+    // 제목이 태양광·재생에너지 조문, 또는 본문에 태양광과 거리(미터·이격)가 같이 나오는 조문 (건축제한 목록은 뺌)
+    const arts = jo.filter(x => { if (!x) return false; const t = x.조제목 || '', c = x.조내용 || ''; if (/태양광|재생에너지|신재생|발전시설|발전설비/.test(t)) return true; if (/건축제한|건축물/.test(t)) return false; return /태양광/.test(c) && /이격|미터|거리/.test(c); }).map(x => ({ title: x.조제목 || '', text: x.조내용 || '' }));
+    const bs = [].concat((L.별표 || {}).별표단위 || []).filter(b => b && /태양광|재생에너지|발전|개발행위/.test(b.별표제목 || '')).map(b => ({ title: b.별표제목, url: String(b.별표첨부파일명 || '').replace(/^http:/, 'https:') }));
+    return { name: info.자치법규명 || hit.자치법규명, org: info.지자체기관명 || hit.지자체기관명, date: info.시행일자 || hit.시행일자, dept: [info.담당부서명, info.전화번호].filter(Boolean).join(' '), arts, bs };
+  }
+  const fmtD = d => String(d || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3');
+  // 조문 보기 좋게: ①, 1. 앞에서 줄 바꿈, 거리 숫자 굵게
+  const fmtArt = t => esc(t).replace(/([①-⑳])/g, '<br>$1').replace(/(\s|^)(\d{1,2}\.\s?)(?=\S)/g, '<br>&nbsp;&nbsp;$2').replace(/([\d,]+\s?(?:미터|m|킬로미터|km))/g, '<b>$1</b>').replace(/^<br>/, '');
+  async function showRegs(lat, lng, addr) {
+    const box = $('regBox'); if (!box) return;
+    box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
+    const regs = await regsAt(lat, lng).catch(() => []);
+    let html = `<div class="regHd">땅 규제 <small>(브이월드)</small></div>`;
+    html += regs.length ? '<div class="regChips">' + regs.map(r => `<span class="chip${RED.test(r.n) ? ' red' : ''}">${esc(r.n)}</span>`).join('') + '</div>' : '<div class="hint">용도지역 정보를 찾지 못했습니다.</div>';
+    if (regs.some(r => RED.test(r.n))) html += '<div class="hint" style="color:#c01818">빨간 표시는 태양광 허가가 어렵거나 제한될 수 있는 지역입니다. 지자체에 꼭 확인하세요.</div>';
+    html += '<div class="regHd" style="margin-top:10px">조례 태양광 조항 <small>(국가법령정보센터)</small></div><div id="ordinBox"><div class="hint">조례를 찾는 중…</div></div>';
+    html += '<div class="hint" style="margin-top:8px">참고용입니다. 인허가는 관할 지자체·한전에 확인하세요.</div>';
+    box.innerHTML = html;
+    const ob = $('ordinBox'), parts = [];
+    try {
+      for (const tg of ordinTargets(addr)) {
+        const hit = await findOrdin(tg); if (!hit) continue;
+        const o = await ordinSolar(hit);
+        if (!o.arts.length && !o.bs.length && parts.length) continue;   // 시·도 조례는 태양광 조항이 있을 때만
+        parts.push(`<div class="ordin"><b>${esc(o.name)}</b> <small>시행 ${fmtD(o.date)}${o.dept ? ' · ' + esc(o.dept) : ''}</small>
+          <a class="ordLink" href="https://www.law.go.kr/자치법규/${encodeURIComponent(String(o.name).replace(/\s+/g, ''))}" target="_blank" rel="noopener">원문 ↗</a>
+          ${o.arts.length ? o.arts.map((a, i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(a.title || '조문')}</summary><div class="artText">${fmtArt(a.text)}</div></details>`).join('') : '<div class="hint">태양광·재생에너지 관련 조문을 찾지 못했습니다.</div>'}
+          ${o.bs.length ? '<div class="hint">별표: ' + o.bs.map(b => b.url ? `<a href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title)}</a>` : esc(b.title)).join(' · ') + '</div>' : ''}</div>`);
+      }
+      ob.innerHTML = parts.length ? parts.join('') : '<div class="hint">이 지역 도시계획(군계획) 조례를 찾지 못했습니다.</div>';
+    } catch (e) {
+      ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
+    }
+  }
   async function showParcel(lat, lng, alt) {
     clearParcel();
     siteMarker = new K.Marker({ map, position: new K.LatLng(lat, lng), zIndex: 4 });
@@ -681,6 +766,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
       loadBuildings(ring);
+      { const c = inPoly(ring, lng, lat) ? [lat, lng] : [ring.reduce((a, q) => a + q[1], 0) / ring.length, ring.reduce((a, q) => a + q[0], 0) / ring.length]; showRegs(c[0], c[1], pr.addr); }
       // 도로명(또는 지번) 주소가 옆 땅을 가리키면 알려 줌 (카카오맵의 건물 위치와 지적도가 다른 경우)
       if (alt && Math.hypot((alt.lat - lat) * 110574, (alt.lng - lng) * 88000) > 8) {
         try {
