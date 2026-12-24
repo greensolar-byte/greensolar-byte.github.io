@@ -60,6 +60,9 @@ button:disabled{opacity:.45;cursor:default}
 .regBox{margin-top:12px;border-top:1px solid #e3e5ec;padding-top:10px}.regHd{font-weight:700;font-size:14px;margin-bottom:6px}.regHd small{font-weight:400;color:var(--mute)}
 .regChips{display:flex;flex-wrap:wrap;gap:6px}.chip{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#eef1f8;border:1px solid #d5dae8;color:#223}.chip.red{background:#ffecec;border-color:#f3b1b1;color:#b00000;font-weight:700}
 .ordin{border:1px solid #e3e5ec;border-radius:10px;padding:8px 10px;margin-top:6px;font-size:13px;position:relative}.ordin small{color:var(--mute)}.ordLink{position:absolute;right:10px;top:8px;font-size:12px}.ordin details{margin-top:6px}.ordin summary{cursor:pointer;font-weight:600;color:#1d2bd8}.artText{font-size:12.5px;line-height:1.6;color:#222;margin-top:4px;max-height:320px;overflow:auto;background:#fafbfd;border-radius:6px;padding:6px 8px}
+.nearT{border-collapse:collapse;width:100%;font-size:12.5px;margin-top:4px}.nearT th,.nearT td{border:1px solid #e3e5ec;padding:3px 5px;text-align:center}.nearT td:first-child{text-align:left;color:#444}.nearT th{background:#f4f6fb;font-weight:600}
+.verdict{margin-top:6px;padding:7px 9px;border-radius:8px;font-size:13px;line-height:1.5}.verdict small{color:#555}.verdict.red{background:#ffecec;border:1px solid #f3b1b1;color:#a00}.verdict.amb{background:#fff6e0;border:1px solid #f0c96b;color:#6b4a00}.verdict.ok{background:#eaf7ee;border:1px solid #a7dcb6;color:#0b5a26}
+.rule{display:flex;gap:8px;align-items:flex-start;margin-top:6px;padding:7px 9px;border-radius:8px;font-size:13px;line-height:1.45}.rule .ic{flex:none;width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-weight:800;color:#fff;font-size:12px}.rule.red{background:#ffecec}.rule.red .ic{background:#d32222}.rule.amb{background:#fff6e0}.rule.amb .ic{background:#e0a100}.rule.ok{background:#eaf7ee}.rule.ok .ic{background:#1d9a4a}.rule details{margin-top:3px}.rule summary{cursor:pointer;color:#1d2bd8;font-size:12px}
 .typeTag{font-weight:800;font-size:15px;margin-bottom:2px}.typeTag.south{color:#b85c00}.typeTag.ginseng{color:#1a7a3a}.typeTag small{font-weight:500;color:var(--mute)}
 .roof .cnt b{font-size:16px}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -78,7 +81,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 17:12</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.24 17:25</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -650,7 +653,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
 
   // 찾은 지번의 땅(필지): 표시 핀 + 브이월드 연속지적도에서 그 필지 테두리를 받아 빨간 선으로 표시
   let siteMarker = null, parcel = null, parcelLabel = null, parcelLL = null;
-  function clearParcel() { [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
+  function clearParcel() { if (typeof clearNear === 'function') clearNear(); [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
   function jsonp(url) {
     return new Promise((ok, no) => {
       const cb = '__vw' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script');
@@ -715,22 +718,170 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   const fmtD = d => String(d || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3');
   // 조문 보기 좋게: ①, 1. 앞에서 줄 바꿈, 거리 숫자 굵게
   const fmtArt = t => esc(t).replace(/([①-⑳])/g, '<br>$1').replace(/(\s|^)(\d{1,2}\.\s?)(?=\S)/g, '<br>&nbsp;&nbsp;$2').replace(/([\d,]+\s?(?:미터|m|킬로미터|km))/g, '<b>$1</b>').replace(/^<br>/, '');
-  async function showRegs(lat, lng, addr) {
+  // ========== 2단계: 부지 경계에서 주변 주택·도로까지 거리 ==========
+  // 건물 용도(브이월드 GIS건물통합정보 usability): 01000 단독주택, 02000 공동주택 → 주택 / 비어 있으면 용도 미상
+  const BANDS = [100, 200, 300, 500];
+  let nearShapes = [];
+  function clearNear() { nearShapes.forEach(o => o.setMap(null)); nearShapes = []; }
+  const segDist = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy; let t = L ? ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const polyLineDist = (A, B, closedB) => { let m = Infinity; const nb = closedB ? B.length : B.length - 1; for (const p of A) for (let i = 0; i < nb; i++) m = Math.min(m, segDist(p, B[i], B[(i + 1) % B.length])); return m; };
+  const xyIn = (P, p) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const [xi, yi] = P[i], [xj, yj] = P[j]; if (((yi > p[1]) !== (yj > p[1])) && (p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi)) c = !c; } return c; };
+  async function vwAll(layer, box, pages) {
+    const out = [];
+    for (let pg = 1; pg <= pages; pg++) {
+      const d = await jsonp('https://api.vworld.kr/req/data?service=data&request=GetFeature&format=json&size=1000&page=' + pg + '&crs=EPSG:4326&geometry=true&attribute=true&data=' + layer
+        + '&key=' + VWORLD_KEY + '&domain=' + encodeURIComponent(location.origin) + '&geomFilter=' + encodeURIComponent(box));
+      const r = d && d.response; if (!r || r.status !== 'OK') break;
+      out.push(...r.result.featureCollection.features);
+      if (+((r.page || {}).total || 1) <= pg) break;
+    }
+    return out;
+  }
+  async function nearInfo(ring, addr, radius) {
+    radius = Math.min(1000, Math.max(500, radius || 500));
+    // ring: [[lng, lat]] 부지 경계
+    const P = G.makeProj(ring[0][1], ring[0][0]), site = ring.map(([x, y]) => P.toXY(y, x));
+    const xs = ring.map(c => c[0]), ys = ring.map(c => c[1]), dLat = (radius + 20) / 110574, dLng = (radius + 20) / (111320 * Math.cos(ys[0] * Math.PI / 180));
+    const box = 'BOX(' + (Math.min(...xs) - dLng) + ',' + (Math.min(...ys) - dLat) + ',' + (Math.max(...xs) + dLng) + ',' + (Math.max(...ys) + dLat) + ')';
+    const [bf, rf] = await Promise.all([vwAll('LT_C_BLDGINFO', box, 3), vwAll('LT_L_MOCTLINK', box, 1).catch(() => [])]);
+    const houses = [], unknown = [], others = [];
+    for (const f of bf) {
+      const g = f.geometry; if (!g) continue;
+      const rg = (g.type === 'MultiPolygon' ? g.coordinates.map(p => p[0]) : [g.coordinates[0]]).sort((a, b) => b.length - a.length)[0]; if (!rg) continue;
+      const xy = rg.map(([x, y]) => P.toXY(y, x));
+      const c = xy.reduce((a, q) => [a[0] + q[0] / xy.length, a[1] + q[1] / xy.length], [0, 0]);
+      if (xyIn(site, c)) continue;                               // 이 땅 위의 건물은 뺌
+      const d = Math.min(polyLineDist(xy, site, true), polyLineDist(site, xy, true));
+      if (d > radius) continue;
+      const u = String((f.properties || {}).usability || ''), it = { d, ll: rg.map(([x, y]) => [y, x]) };
+      if (/^0[12]/.test(u)) houses.push(it); else if (!u) { if (Math.abs(G.area(xy)) >= 30) unknown.push(it); } else others.push(it);   // 30㎡ 미만 용도 미상(창고·축사 부속 등)은 뺌
+    }
+    const roads = {};
+    for (const f of rf) {
+      const g = f.geometry; if (!g) continue;
+      const lines = g.type === 'MultiLineString' ? g.coordinates : [g.coordinates];
+      const pr = f.properties || {}, rank = pr.rd_rank_h || '도로';
+      for (const ln of lines) { const xy = ln.map(([x, y]) => P.toXY(y, x)); const d = Math.min(polyLineDist(xy, site, true), polyLineDist(site, xy, false)); if (!roads[rank] || d < roads[rank].d) roads[rank] = { d, name: pr.road_name || '' }; }
+    }
+    const t = String(addr || '').trim().split(/\s+/), emd = t.find(w => /[읍면동가]$/.test(w) && w !== t[0] && w !== t[1]) || '';
+    return { houses, unknown, others, roads, isDong: /[동가]$/.test(emd), emd, P, site, radius };
+  }
+  function nearHtml(n) {
+    const cnt = (arr, b) => arr.filter(x => x.d <= b).length;
+    const near = n.houses.length ? Math.min(...n.houses.map(x => x.d)) : null;
+    const std = n.isDong ? 200 : 100, h = cnt(n.houses, std), u = cnt(n.unknown, std);
+    let verdict = '', cls = '';
+    if (h >= 5) { verdict = `확인된 주택만 ${h}동 → 설치 어려움`; cls = 'red'; }
+    else if (h + u >= 5) { verdict = `주택 ${h}동 + 용도 미상 ${u}동 → 미상 건물 용도 확인 필요`; cls = 'amb'; }
+    else { verdict = `주택 ${h}동${u ? ` (+ 용도 미상 ${u}동)` : ''} → 5호 미만`; cls = 'ok'; }
+    const ranks = ['고속국도', '도시고속도로', '일반국도', '특별·광역시도', '국가지원지방도', '지방도', '시·군도'];
+    const rk = Object.keys(n.roads).sort((a, b) => (ranks.indexOf(a) + 99) % 99 - (ranks.indexOf(b) + 99) % 99);
+    return `<div class="regHd" style="margin-top:10px">주변 거리 <small>(부지 경계 기준 · 브이월드 건물·도로)</small></div>
+      <table class="nearT"><tr><th>거리</th>${BANDS.map(b => `<th>${b}m</th>`).join('')}</tr>
+      <tr><td>주택</td>${BANDS.map(b => `<td>${cnt(n.houses, b)}</td>`).join('')}</tr>
+      <tr><td>용도 미상</td>${BANDS.map(b => `<td>${cnt(n.unknown, b)}</td>`).join('')}</tr>
+      <tr><td>그 밖의 건물</td>${BANDS.map(b => `<td>${cnt(n.others, b)}</td>`).join('')}</tr></table>
+      <div class="hint">가장 가까운 주택 ${near == null ? '500m 안에 없음' : Math.round(near) + 'm'} · 단위: 동(건물 수) · 용도 미상은 30㎡ 이상만</div>
+      <div class="verdict ${cls}"><b>${n.isDong ? '동 지역 200m' : '읍·면 지역 100m'}</b> 안: ${verdict}<br><small>개정 재생에너지법 기준(주택 5호 이상이면 설치 불가). 실제 기준은 위 조례와 고시를 확인하세요. 호수는 건물 수로 어림한 값입니다.</small></div>
+      ${rk.length ? '<div class="hint" style="margin-top:6px">가까운 도로: ' + rk.slice(0, 4).map(k => `${esc(k)}${n.roads[k].name ? ' ' + esc(n.roads[k].name) : ''} <b>${Math.round(n.roads[k].d)}m</b>`).join(' · ') + '</div>' : ''}
+      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="nearShow" style="width:18px;height:18px;min-height:0"> 지도에 이격 띠(100·200m)와 주변 주택 보기</label>`;
+  }
+  function drawNear(n, show) {
+    clearNear(); if (!show) return;
+    const LLx = q => { const [a, b] = n.P.toLL(q[0], q[1]); return new K.LatLng(a, b); };
+    [[100, '#ff8a00'], [200, '#ffd000']].forEach(([d, c]) => { const q = G.inset(n.site, -d); if (q.length) nearShapes.push(new K.Polyline({ map, path: [...q, q[0]].map(LLx), strokeWeight: 2, strokeColor: c, strokeOpacity: .95, strokeStyle: 'dash', zIndex: 2 })); });
+    n.houses.forEach(h => nearShapes.push(new K.Polygon({ map, path: h.ll.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 2, strokeColor: '#ff5a00', fillColor: '#ff5a00', fillOpacity: .45, zIndex: 2 })));
+    n.unknown.filter(h => h.d <= 300).forEach(h => nearShapes.push(new K.Polygon({ map, path: h.ll.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 1, strokeColor: '#ffffff', fillColor: '#ffffff', fillOpacity: .25, zIndex: 2 })));
+  }
+  // ========== 3단계: 조례 조문에서 이격 기준 뽑기 → 주변 거리와 비교 ==========
+  const toNum = s => +String(s).replace(/,/g, '');
+  function parseRules(arts) {
+    const rules = [], seen = new Set();
+    const add = r => { const k = r.kind + r.d + '/' + r.n; if (seen.has(k) || !(r.d > 0) || r.d > 2000) return; seen.add(k); rules.push(r); };
+    for (const a of arts) {
+      const T = String(a.text || '').replace(/\s+/g, ' ');
+      // 개정 조례 방식: "…주택이 5호 이상… 1. 동 지역: 200미터 2. 읍ㆍ면 지역: 100미터"
+      const mD = T.match(/동\s*지역[^0-9]{0,20}?([\d,]+)\s*미터/), mE = T.match(/읍\s*[ㆍ·.]?\s*면\s*지역[^0-9]{0,20}?([\d,]+)\s*미터/);
+      if (mD || mE) {
+        const at = (mD || mE).index, pre = T.slice(Math.max(0, at - 400), at), mn = pre.match(/([\d,]+)\s*호\s*이상/g);
+        const n = mn ? toNum(mn[mn.length - 1].match(/[\d,]+/)[0]) : 1, src = pre.slice(-160) + (mD ? mD[0] : '') + ' ' + (mE ? mE[0] : '');
+        if (mD) add({ kind: 'house', area: 'dong', d: toNum(mD[1]), n, text: src });
+        if (mE) add({ kind: 'house', area: 'emd', d: toNum(mE[1]), n, text: src });
+      }
+      // 항·호·목 단위로 나눠서 하나씩
+      const cl = T.split(/(?=[①-⑳])|(?<=[^\d,.])(?=\d{1,2}\.\s?(?=[가-힣「“"(]))|(?<=[^가-힣])(?=[가-하]\.\s?(?=[가-힣「“"(\d]))/);
+      let ctx = '';
+      for (const c of cl) {
+        if (/^[①-⑳]/.test(c)) ctx = c.slice(0, 80);                      // 항 머리말 (풍력 항 등은 그 아래 호까지 건너뜀)
+        if (/풍력|정온시설|자원순환|가축|축사|폐기물/.test(ctx) && !/태양광/.test(ctx)) continue;
+        if (!/미터/.test(c) || /풍력|정온시설|자원순환|가축|축사|폐기물|문화유산|문화재|기존 태양광 발전시설은|표고|지반고|경사도|주민등록|동\s*지역|읍\s*[ㆍ·]?\s*면\s*지역/.test(c)) continue;
+        if (/^\s*\d{1,2}\.\s*[“"][^”"]{1,20}[”"]\s*(이)?란/.test(c)) continue;   // 용어 정의 호는 건너뜀
+        const dsOf = t => (t.match(/([\d,]+)\s*미터/g) || []).map(x => toNum(x.match(/[\d,]+/)[0])).filter(v => v >= 10);
+        const ds = dsOf(c); if (!ds.length) continue;
+        const s = c.trim().slice(0, 220);
+        if (/취락지구/.test(c) && !/주택|가구|인가|세대|호\s*(이상|미만)/.test(c)) { add({ kind: 'zone', d: Math.max(...ds), text: s }); continue; }
+        if (/주택|주거|가구|인가|세대|취락/.test(c)) {
+          // "10호 이상 … 500미터", "10호 미만은 100미터"처럼 호수와 거리를 짝지음
+          const re = /([\d,]+)\s*호\s*(이상|미만)/g, hits = [...c.matchAll(re)];
+          // 거리 숫자마다 위치를 잡고, 호수 표현에 가장 가까운 숫자를 짝으로 ("…이내인 경우" 같은 정의용 숫자는 뺌)
+          const nums = [...c.matchAll(/([\d,]+)\s*미터/g)].filter(m => toNum(m[1]) >= 10 && !/^\s*이내인\s*경우/.test(c.slice(m.index + m[0].length, m.index + m[0].length + 10))).map(m => ({ v: toNum(m[1]), at: m.index }));
+          if (hits.length && nums.length) hits.forEach((m, i) => {
+            const lo = i ? hits[i - 1].index + hits[i - 1][0].length : 0, hi = i + 1 < hits.length ? hits[i + 1].index : c.length;
+            const after = c.slice(m.index + m[0].length).match(/^\s*[은는의]?\s*([\d,]+)\s*미터/);   // "10호 미만은 100미터"
+            if (after) return add({ kind: 'house', area: 'all', d: toNum(after[1]), n: m[2] === '이상' ? toNum(m[1]) : 1, text: s, dense: /밀집|취락/.test(c) });
+            const cand = nums.filter(q => q.at >= lo && q.at < hi); if (!cand.length) return;
+            const best = cand.reduce((x, y) => Math.abs(y.at - m.index) < Math.abs(x.at - m.index) ? y : x);
+            add({ kind: 'house', area: 'all', d: best.v, n: m[2] === '이상' ? toNum(m[1]) : 1, text: s, dense: /밀집|취락/.test(c) });
+          });
+          else add({ kind: 'house', area: 'all', d: Math.max(...ds), n: 1, text: s, dense: /밀집|취락/.test(c) });
+        } else if (/도로/.test(c)) add({ kind: 'road', d: Math.max(...ds), text: s });
+      }
+    }
+    return rules;
+  }
+  function ruleCheck(rules, n) {
+    if (!rules.length) return '';
+    const cnt = (arr, b) => arr.filter(x => x.d <= b).length;
+    const nearRoad = Object.values(n.roads).reduce((m, r) => Math.min(m, r.d), Infinity);
+    const rows = rules.filter(r => r.kind !== 'house' || r.area === 'all' || (r.area === 'dong') === n.isDong).map(r => {
+      let st, msg;
+      if (r.kind === 'house') {
+        const h = cnt(n.houses, r.d), u = cnt(n.unknown, r.d);
+        if (h >= r.n) { st = 'red'; msg = `주택 ${h}동 (기준 ${r.n}호 이상)`; }
+        else if (h + u >= r.n) { st = 'amb'; msg = `주택 ${h}동 + 용도 미상 ${u}동 (기준 ${r.n}호 이상) → 확인 필요`; }
+        else { st = 'ok'; msg = `주택 ${h}동${u ? ` · 용도 미상 ${u}동` : ''} (기준 ${r.n}호 이상)`; }
+        if (r.d > n.radius) msg += ` · ${n.radius}m 밖은 세지 못함`;
+        if (r.dense) msg += ' · 주거밀집지역 정의는 원문 확인';
+        return { st, head: `주택 ${r.d}m${r.area === 'dong' ? ' (동 지역)' : r.area === 'emd' ? ' (읍·면 지역)' : ''}`, msg, text: r.text };
+      }
+      if (r.kind === 'zone') return { st: 'amb', head: `취락지구 ${r.d}m`, msg: '자연취락지구 경계까지 거리는 지도(지적도·용도지역)에서 직접 확인', text: r.text };
+      st = nearRoad < r.d ? 'amb' : 'ok';
+      msg = isFinite(nearRoad) ? `가장 가까운 도로 ${Math.round(nearRoad)}m${nearRoad < r.d ? ' → 도로 종류·폭 조건 확인 필요' : ''}` : '주변에 표준 도로망 도로 없음';
+      return { st, head: `도로 ${r.d}m`, msg, text: r.text };
+    });
+    const ic = { red: '✕', amb: '!', ok: '✓' };
+    return `<div class="regHd" style="margin-top:10px">조례 기준 자동 점검 <small>(조문에서 자동으로 뽑은 값 · 원문 확인 필수)</small></div>`
+      + rows.map(r => `<div class="rule ${r.st}"><span class="ic">${ic[r.st]}</span><div><b>${esc(r.head)}</b> · ${esc(r.msg)}<details><summary>조문 보기</summary><div class="artText">${fmtArt(r.text)}…</div></details></div></div>`).join('');
+  }
+  async function showRegs(lat, lng, addr, ring) {
     const box = $('regBox'); if (!box) return;
     box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
     const regs = await regsAt(lat, lng).catch(() => []);
     let html = `<div class="regHd">땅 규제 <small>(브이월드)</small></div>`;
     html += regs.length ? '<div class="regChips">' + regs.map(r => `<span class="chip${RED.test(r.n) ? ' red' : ''}">${esc(r.n)}</span>`).join('') + '</div>' : '<div class="hint">용도지역 정보를 찾지 못했습니다.</div>';
     if (regs.some(r => RED.test(r.n))) html += '<div class="hint" style="color:#c01818">빨간 표시는 태양광 허가가 어렵거나 제한될 수 있는 지역입니다. 지자체에 꼭 확인하세요.</div>';
+    html += '<div id="nearBox"><div class="hint" style="margin-top:8px">주변 주택·도로 거리를 재는 중…</div></div>';
     html += '<div class="regHd" style="margin-top:10px">조례 태양광 조항 <small>(국가법령정보센터)</small></div><div id="ordinBox"><div class="hint">조례를 찾는 중…</div></div>';
     html += '<div class="hint" style="margin-top:8px">참고용입니다. 인허가는 관할 지자체·한전에 확인하세요.</div>';
     box.innerHTML = html;
-    const ob = $('ordinBox'), parts = [];
+    const ob = $('ordinBox'), parts = [], allArts = [];
+    let lawOk = true;
     try {
       for (const tg of ordinTargets(addr)) {
         const hit = await findOrdin(tg); if (!hit) continue;
         const o = await ordinSolar(hit);
         if (!o.arts.length && !o.bs.length && parts.length) continue;   // 시·도 조례는 태양광 조항이 있을 때만
+        allArts.push(...o.arts);
         parts.push(`<div class="ordin"><b>${esc(o.name)}</b> <small>시행 ${fmtD(o.date)}${o.dept ? ' · ' + esc(o.dept) : ''}</small>
           <a class="ordLink" href="https://www.law.go.kr/자치법규/${encodeURIComponent(String(o.name).replace(/\s+/g, ''))}" target="_blank" rel="noopener">원문 ↗</a>
           ${o.arts.length ? o.arts.map((a, i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(a.title || '조문')}</summary><div class="artText">${fmtArt(a.text)}</div></details>`).join('') : '<div class="hint">태양광·재생에너지 관련 조문을 찾지 못했습니다.</div>'}
@@ -738,8 +889,16 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       }
       ob.innerHTML = parts.length ? parts.join('') : '<div class="hint">이 지역 도시계획(군계획) 조례를 찾지 못했습니다.</div>';
     } catch (e) {
+      lawOk = false;
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
+    if (!ring) return;
+    const rules = parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
+    try {
+      const n = await nearInfo(ring, addr, R), nb = $('nearBox'); if (!nb) return;
+      nb.innerHTML = nearHtml(n) + (lawOk ? (rules.length ? ruleCheck(rules, n) : '<div class="hint" style="margin-top:6px">조례에서 이격 기준 숫자를 뽑지 못했습니다. 아래 조문을 직접 확인하세요.</div>') : '');
+      $('nearShow').addEventListener('change', e => drawNear(n, e.target.checked));
+    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; }
   }
   async function showParcel(lat, lng, alt) {
     clearParcel();
@@ -766,7 +925,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
       loadBuildings(ring);
-      { const c = inPoly(ring, lng, lat) ? [lat, lng] : [ring.reduce((a, q) => a + q[1], 0) / ring.length, ring.reduce((a, q) => a + q[0], 0) / ring.length]; showRegs(c[0], c[1], pr.addr); }
+      { const c = inPoly(ring, lng, lat) ? [lat, lng] : [ring.reduce((a, q) => a + q[1], 0) / ring.length, ring.reduce((a, q) => a + q[0], 0) / ring.length]; showRegs(c[0], c[1], pr.addr, ring); }
       // 도로명(또는 지번) 주소가 옆 땅을 가리키면 알려 줌 (카카오맵의 건물 위치와 지적도가 다른 경우)
       if (alt && Math.hypot((alt.lat - lat) * 110574, (alt.lng - lng) * 88000) > 8) {
         try {
@@ -1191,7 +1350,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const on = r.id === cur, R = res(r), offN = (r.off || []).filter(k => (R.modules || []).some(m => m.key === k && !m.excl)).length;
       const typeTxt = r.land ? `토지 · ${r.orient === 'south' ? '정남향형' : '인삼밭형'} 20°` : r.type === 'L' ? 'ㄱ자 · ' + (R.types || []).map(t => t === 'south' ? '남향형' : '인삼밭형').join(' + ') : r.type === 'south' ? '남향형' : '인삼밭형';
       const hasS = r.type === 'south' || (r.type === 'L' && (R.types || []).includes('south')), hasG = r.type === 'ginseng' || (r.type === 'L' && (R.types || []).includes('ginseng'));
-      const head = `<div class="hd"><b>${esc(roofName(r))}</b><span>${on ? '<span class="editing">고치는 중</span>' : '<button type="button" class="del" data-act="sel">고치기</button>'} <button type="button" class="del xdel" data-act="del">삭제</button></span></div>
+      const head = `<div class="hd"><b>${esc(roofName(r))}</b><span>${on ? '<span class="editing">배치 중</span>' : '<button type="button" class="del" data-act="sel">고치기</button>'} <button type="button" class="del xdel" data-act="del">삭제</button></span></div>
       <div class="typeTag ${r.type === 'L' ? 'south' : r.type}">${typeTxt}${r.half ? ' <small>+ 반줄</small>' : ''}</div>
       <div class="cnt">모듈 <b>${r.count}</b>장 · <b>${fmtKW(r.count)}</b>kW <small class="${R.hmax > 5.0001 ? 'over' : ''}">· 최고 ${(R.hmax || 0).toFixed(2)}m</small></div>`;
       if (!on) return `<div class="roof" data-id="${r.id}">${head}</div>`;
