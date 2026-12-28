@@ -86,7 +86,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:20</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:27</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -816,14 +816,14 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       if (r.kind === 'zone') continue;                                                       // 취락·관광지는 거리 못 잼 → 띠 안 그림
       if (r.kind === 'house' && !(r.area === 'all' || (r.area === 'dong') === n.isDong)) continue;
       const h = cnt(n.houses || [], r.d), u = cnt(n.unknown || [], r.d);
-      if (r.kind === 'house' && h + u === 0) continue;                                       // 띠 안에 주택(같아 보이는 건물)이 없으면 안 그림
+      if (r.kind === 'house' && h === 0) continue;                                           // 띠 안에 확인된 주택이 없으면 안 그림 (창고·하우스 같은 용도 미상 건물만 있으면 안 그림)
       if (r.kind === 'road' && (r.over || !(nearRoad < r.d))) continue;                      // 개정법엔 태양광 도로 이격 없음
       const k = r.kind === 'house' ? (r.src === '법' || r.src === '법참고' ? 'law' : r.over ? 'old' : 'house') : r.kind;
       const short = k === 'law' ? `법 상한 · 주택 ${r.n}호 이상이면 불가` : k === 'house' ? `조례 기준 · 주택 ${r.n}호 이상이면 불가` : k === 'old' ? `옛 조례 ${r.n}호 · 새 신청엔 적용 어려움` : '도로 이격';
-      const bad = r.kind === 'house' && h >= r.n;
+      const bad = r.kind === 'house' && k !== 'old' && h + u >= r.n;
       const hit = L.find(x => x.d === r.d);
       if (hit) { hit.shorts.push(short); hit.bad = hit.bad || bad; if (k === 'house') hit.k = 'house'; continue; }
-      L.push({ d: r.d, k, dash: k === 'old', shorts: [short], h, u, bad, names: [short] });
+      L.push({ d: r.d, k, dash: k === 'old', shorts: [short], h, u, bad, n: r.n, names: [short] });
     }
     return L.sort((a, b) => a.d - b.d);
   }
@@ -838,10 +838,10 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const sw = (c, dash) => `<i style="border-top-color:${c};border-top-style:${dash ? 'dashed' : 'solid'}"></i>`;
     let h = `<button type="button" class="x" onclick="this.parentNode.hidden=true">✕</button><b>${esc(curJibun || '찾은 땅')}</b>`;
     (hardR || []).forEach(r => { h += `<div class="lg" style="color:#7a2bd6">${sw('#9b4dff')}<b>⚠ ${esc(r.n)}</b> · 설치 어려움</div>`; });
-    if (jm) h += `<div class="lg" style="color:#c05a00">${sw('#ff8a00')}<b>⚠ 지목 임야</b> · 태양광 설치에 부적합</div>`;
+    if (jm) h += `<div class="lg" style="color:#c05a00">${sw('#ff8a00')}<b>⚠ 임야</b> · 태양광 설치에 적합하지 않은 지목입니다</div>`;
     if (busy) h += '<div style="color:#777">주변 주택 확인 중…</div>';
     else if (n) {
-      if (L && L.length) L.forEach(x => { h += `<div class="lg">${sw(RING_COL[x.k], x.dash)}<span><b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))} → 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''}${x.bad ? ' <b style="color:#d32222">✕</b>' : ''}</span></div>`; });
+      if (L && L.length) L.forEach(x => { const fine = (x.k === 'house' || x.k === 'law') && !x.bad; h += `<div class="lg">${sw(fine ? '#19c35a' : RING_COL[x.k], x.dash || fine)}<span><b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))} → 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''}${x.bad ? ' <b style="color:#d32222">✕</b>' : ''}</span></div>`; });
       else h += `<div style="color:#0b7a3a">✓ 이격 기준 거리 안에 주택으로 보이는 건물 없음</div>`;
     }
     if (orow) h += `<div style="color:#555;margin-top:2px">${esc(String(orow.law || '').replace(/\s.*$/, ''))} ${esc(orow.ttl || '')}${orow.tel ? ' · ' + esc(orow.tel) : ''}</div>`;
@@ -862,10 +862,10 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const L = nearRings(rules, n);
     for (const x of L) {
       const q = bufRing(n.site, x.d); if (!q.length) continue;
-      const col = RING_COL[x.k];
-      nearShapes.push(new K.Polyline({ map, path: [...q, q[0]].map(LLx), strokeWeight: x.k === 'house' || x.k === 'law' ? 3 : 2, strokeColor: col, strokeOpacity: .95, strokeStyle: x.dash ? 'dash' : 'solid', zIndex: 2 }));
+      const fine = (x.k === 'house' || x.k === 'law') && !x.bad, col = fine ? '#19c35a' : RING_COL[x.k];
+      nearShapes.push(new K.Polyline({ map, path: [...q, q[0]].map(LLx), strokeWeight: fine ? 2 : x.k === 'house' || x.k === 'law' ? 3 : 2, strokeColor: col, strokeOpacity: .95, strokeStyle: x.dash || fine ? 'dash' : 'solid', zIndex: 2 }));
       const top = q.reduce((m, p) => p[1] > m[1] ? p : m, q[0]), bot = q.reduce((m, p) => p[1] < m[1] ? p : m, q[0]);
-      const tip = `<b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))}`;
+      const tip = fine ? `<b>${x.d}m</b> 안 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''} · ${x.n}호 미만이라 괜찮음` : (x.k === 'house' || x.k === 'law') ? `<b>${x.d}m</b> 안 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''} · ${x.n}호 이상이라 불가` : `<b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))}`;
       nearShapes.push(new K.CustomOverlay({ map, position: LLx(top), yAnchor: 1.1, zIndex: 3, content: `<div class="lenTag" style="background:${col};color:#111;font-weight:600;white-space:nowrap">${tip}</div>` }));
       nearShapes.push(new K.CustomOverlay({ map, position: LLx(bot), yAnchor: -0.1, zIndex: 3, content: `<div class="lenTag" style="background:${col};color:#111;font-weight:600;white-space:nowrap">${tip}</div>` }));
     }
@@ -1033,7 +1033,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const hardR = regs.filter(r => HARD.test(r.n)), jm = jimokHard(curJimok), orow = ordtFind(addr);
     drawRestrict(hardR, jm);
     legState = {}; mapLegend({ orow, hardR, jm, busy: true });
-    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#fff0e0;color:#c05a00;border-color:#ffc58a">⚠ 임야 · 태양광 설치에 부적합</span>` : '') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
+    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#fff0e0;color:#c05a00;border-color:#ffc58a">⚠ 임야는 태양광 설치에 적합하지 않은 지목입니다</span>` : '') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
       + (orow ? `<span class="chip">${esc(String(orow.law || '').replace(/\s.*$/, ''))}</span>` : '') + '</div>';
     html += '<div class="hint">결과는 지도 왼쪽 아래에 표시됩니다 · 정확하지 않을 수 있으니 관할 시·군청에 문의하세요</div>';
     html += '<details class="regMore"><summary>땅 규제 · 조례 · 주변 거리 자세히 보기</summary>';
@@ -1061,7 +1061,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       lawOk = false;
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
-    const why0 = [...hardR.map(r => r.n), jm ? '임야는 태양광 설치에 부적합' : ''].filter(Boolean);
+    const why0 = [...hardR.map(r => r.n), jm ? '임야는 태양광 설치에 적합하지 않은 지목입니다' : ''].filter(Boolean);
     if (!ring) { mapLegend({ busy: false }); parcelVerdict(why0.length > 0, why0); return; }
     const rules = orow ? ordtRules(orow) : parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
     try {
