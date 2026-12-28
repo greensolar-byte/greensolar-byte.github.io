@@ -90,7 +90,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:46</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:56</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -829,13 +829,14 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const lo = [], up = [];
     for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
     for (const p of pts.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
-    const H = lo.slice(0, -1).concat(up.slice(0, -1)), m = H.length, out = [];   // 반시계 방향
-    for (let i = 0; i < m; i++) {
-      const P0 = H[(i - 1 + m) % m], P1 = H[i], P2 = H[(i + 1) % m];
-      const n0 = Math.atan2(-(P1[0] - P0[0]), (P1[1] - P0[1])), n1 = Math.atan2(-(P2[0] - P1[0]), (P2[1] - P1[1]));   // 바깥 법선 각도
-      let e = n1; while (e < n0) e += 2 * Math.PI; if (e - n0 > 2 * Math.PI - 1e-9) e -= 2 * Math.PI;
-      for (let t = n0; t < e; t += Math.PI / 24) out.push([P1[0] + d * Math.cos(t), P1[1] + d * Math.sin(t)]);
-      out.push([P1[0] + d * Math.cos(e), P1[1] + d * Math.sin(e)]);
+    const H = lo.slice(0, -1).concat(up.slice(0, -1)), out = [];
+    if (!H.length) return out;
+    // 볼록 껍질 + 반지름 d 원의 민코프스키 합: 각도마다 그 방향으로 가장 먼 꼭짓점에서 d만큼 밀어냄 → 매끈한 띠
+    for (let k = 0; k < 360; k++) {
+      const t = k * Math.PI / 180, cx = Math.cos(t), cy = Math.sin(t);
+      let best = H[0], bv = -Infinity;
+      for (const q of H) { const v = q[0] * cx + q[1] * cy; if (v > bv) { bv = v; best = q; } }
+      out.push([best[0] + d * cx, best[1] + d * cy]);
     }
     return out;
   }
