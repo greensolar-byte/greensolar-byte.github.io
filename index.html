@@ -23,6 +23,9 @@ header p{margin:0;color:var(--mute);font-size:13px}
 .tools button{box-shadow:0 1px 4px rgba(0,0,0,.25)}
 #drawTip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:3;background:rgba(20,17,15,.85);color:#fff;border-radius:10px;padding:8px 14px;font-size:14px;max-width:92%;text-align:center}
 #drawTip[hidden]{display:none}
+.roofTag{background:rgba(20,17,15,.78);color:#fff;font-size:12px;line-height:1.35;padding:4px 8px;border-radius:7px;white-space:nowrap;pointer-events:none;border-left:3px solid #ffd400}.roofTag.on{background:rgba(20,17,15,.9);border-left-color:#00e5ff}
+#mapLegend{position:absolute;left:10px;bottom:10px;z-index:4;background:rgba(255,255,255,.94);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.55;max-width:min(340px,80%);box-shadow:0 2px 10px rgba(0,0,0,.25)}#mapLegend[hidden]{display:none}#mapLegend .x{float:right;border:0;background:none;font-size:15px;line-height:1;cursor:pointer;color:#666;min-height:0;padding:0 0 0 8px}#mapLegend .lg{display:flex;align-items:center;gap:6px}#mapLegend .lg i{flex:none;display:inline-block;width:18px;height:0;border-top:3px solid}
+.regSum{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px}
 .help{font-size:12.5px;color:var(--mute);margin:-2px 0 4px}.help summary{cursor:pointer;color:var(--acc);font-weight:600}.help ul{margin:6px 0 0;padding-left:18px}.help li{margin:2px 0}
 .lenTag{background:rgba(20,17,15,.85);color:#fff;font-size:12.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap;pointer-events:none}
 .bld{display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px dashed var(--line);padding:6px 0 2px;font-size:13px}
@@ -81,7 +84,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 12:02</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:07</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -96,6 +99,7 @@ small{color:var(--mute)}
       <button type="button" id="typeBtn">지명 표시</button>
       <button type="button" id="cadBtn">지적도 표시</button>
     </div>
+    <div id="mapLegend" hidden></div>
     <div id="drawTip" hidden>모서리를 차례로 누르고, 첫 점을 다시 누르면 끝납니다</div>
   </div>
   <aside>
@@ -653,7 +657,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
 
   // 찾은 지번의 땅(필지): 표시 핀 + 브이월드 연속지적도에서 그 필지 테두리를 받아 빨간 선으로 표시
   let siteMarker = null, parcel = null, parcelLabel = null, parcelLL = null;
-  function clearParcel() { if (typeof clearNear === 'function') clearNear(); [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
+  function clearParcel() { if (typeof clearNear === 'function') clearNear(); if (typeof restrictShapes !== 'undefined') { restrictShapes.forEach(o => o.setMap(null)); restrictShapes = []; } if ($('mapLegend')) $('mapLegend').hidden = true; [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
   function jsonp(url) {
     return new Promise((ok, no) => {
       const cb = '__vw' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script');
@@ -784,7 +788,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="hint">가장 가까운 주택 ${near == null ? '500m 안에 없음' : Math.round(near) + 'm'} · 단위: 동(건물 수) · 용도 미상은 30㎡ 이상만</div>
       <div class="verdict ${cls}"><b>200m</b> 안: ${verdict}<br><small>개정 재생에너지법(2026.9.18) 상한: 조례는 주택 200m·5호 범위 안에서만 이격을 둘 수 있음. 호수는 건물 수로 어림한 값입니다.</small></div>
       ${rk.length ? '<div class="hint" style="margin-top:6px">가까운 도로: ' + rk.slice(0, 4).map(k => `${esc(k)}${n.roads[k].name ? ' ' + esc(n.roads[k].name) : ''} <b>${Math.round(n.roads[k].d)}m</b>`).join(' · ') + '</div>' : ''}
-      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="nearShow" checked style="width:18px;height:18px;min-height:0"> <b>지도에 조례 이격거리 띠와 주변 주택 보기</b></label><div id="ringLeg"></div>`;
+      <label class="hint" style="display:flex;align-items:center;gap:6px;margin-top:6px"><input type="checkbox" id="nearShow" checked style="width:18px;height:18px;min-height:0"> <b>지도에 조례 이격거리 띠와 주변 주택 보기</b></label>`;
   }
   // 부지 경계에서 d m 떨어진 선 (볼록 껍질을 둥글게 키운 모양 = 실제 이격거리 띠)
   function bufRing(site, d) {
@@ -804,22 +808,50 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   const RING_COL = { law: '#ffd000', house: '#ff3b3b', old: '#ff9a3c', road: '#3aa0ff', zone: '#c070ff' };
   function nearRings(rules, n) {
-    const L = [];
+    const L = [], cnt = (arr, d) => arr.filter(x => x.d <= d).length;
+    const nearRoad = Object.values(n.roads || {}).reduce((m, r) => Math.min(m, r.d), Infinity);
     for (const r of rules || []) {
+      if (r.kind === 'zone') continue;                                                       // 취락·관광지는 거리 못 잼 → 띠 안 그림
       if (r.kind === 'house' && !(r.area === 'all' || (r.area === 'dong') === n.isDong)) continue;
+      const h = cnt(n.houses || [], r.d), u = cnt(n.unknown || [], r.d);
+      if (r.kind === 'house' && h + u === 0) continue;                                       // 띠 안에 주택(같아 보이는 건물)이 없으면 안 그림
+      if (r.kind === 'road' && (r.over || !(nearRoad < r.d))) continue;                      // 개정법엔 태양광 도로 이격 없음
       const k = r.kind === 'house' ? (r.src === '법' || r.src === '법참고' ? 'law' : r.over ? 'old' : 'house') : r.kind;
-      const name = r.kind === 'house' ? `주택 ${r.n}호↑ ${r.d}m` : r.kind === 'road' ? `도로 ${r.d}m` : `취락·관광지 ${r.d}m`;
-      const tag = k === 'law' ? ' (법 상한)' : k === 'old' || (r.kind === 'road' && r.over) ? ' (9.18 이전)' : '';
-      const short = k === 'law' ? `법 상한 · 주택 ${r.n}호 이상이면 불가` : k === 'house' ? `조례 기준 · 주택 ${r.n}호 이상이면 불가` : k === 'old' ? '옛 조례 · 새 신청엔 적용 어려움' : r.kind === 'road' ? (r.over ? '옛 조례 도로 · 개정법엔 없음' : '도로 이격') : '취락지구·관광지 경계 확인';
-      const hit = L.find(x => x.d === r.d); if (hit) { hit.names.push(name + tag); hit.shorts.push(short); if (k === 'house') hit.k = 'house'; continue; }
-      L.push({ d: r.d, k, dash: k === 'old' || r.over || k === 'zone', names: [name + tag], shorts: [short] });
+      const short = k === 'law' ? `법 상한 · 주택 ${r.n}호 이상이면 불가` : k === 'house' ? `조례 기준 · 주택 ${r.n}호 이상이면 불가` : k === 'old' ? `옛 조례 ${r.n}호 · 새 신청엔 적용 어려움` : '도로 이격';
+      const bad = r.kind === 'house' && h >= r.n;
+      const hit = L.find(x => x.d === r.d);
+      if (hit) { hit.shorts.push(short); hit.bad = hit.bad || bad; if (k === 'house') hit.k = 'house'; continue; }
+      L.push({ d: r.d, k, dash: k === 'old', shorts: [short], h, u, bad, names: [short] });
     }
-    if (!L.length) [100, 200].forEach(d => L.push({ d, k: 'law', dash: true, names: [d + 'm'], shorts: ['참고 거리'] }));
     return L.sort((a, b) => a.d - b.d);
   }
-  function ringLegend(L) {
-    return '<div class="hint" style="margin-top:6px;line-height:1.9">' + L.map(x => `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-block;width:18px;height:0;border-top:3px ${x.dash ? 'dashed' : 'solid'} ${RING_COL[x.k]}"></i>${esc(x.names.join(' / '))}</span>`).join('')
-      + '<br><span style="display:inline-flex;align-items:center;gap:4px;margin-right:10px"><i style="display:inline-block;width:12px;height:12px;background:#ff2d2d;opacity:.7"></i>기준 안 주택</span><span style="display:inline-flex;align-items:center;gap:4px"><i style="display:inline-block;width:12px;height:12px;background:#ff9a3c;opacity:.7"></i>그 밖의 주택</span> · 거리는 부지 경계 기준</div>';
+  const HARD = /개발제한구역|농업진흥구역|자연환경보전지역|역사문화환경보존지역|보전녹지|상수원보호구역|문화유산|국가유산/;
+  const JIMOK_HARD = { '임': '임야 (산지전용·경사도 기준)', '묘': '묘지', '천': '하천', '구': '구거', '도': '도로', '제': '제방', '유': '유지(저수지 등)', '철': '철도용지', '수': '수도용지', '학': '학교용지', '공': '공원', '사': '사적지', '종': '종교용지' };
+  const jimokHard = j => { j = String(j || '').trim(); const k = Object.keys(JIMOK_HARD).find(c => j.startsWith(c)); return k ? JIMOK_HARD[k] : ''; };
+  let legState = {};
+  function mapLegend(st) {
+    legState = Object.assign(legState, st || {});
+    const { orow, L, n, hardR, jm, busy } = legState, el = $('mapLegend'); if (!el) return;
+    const sw = (c, dash) => `<i style="border-top-color:${c};border-top-style:${dash ? 'dashed' : 'solid'}"></i>`;
+    let h = `<button type="button" class="x" onclick="this.parentNode.hidden=true">✕</button><b>${esc(curJibun || '찾은 땅')}</b>`;
+    (hardR || []).forEach(r => { h += `<div class="lg" style="color:#7a2bd6">${sw('#9b4dff')}<b>⚠ ${esc(r.n)}</b> · 설치 어려움</div>`; });
+    if (jm) h += `<div class="lg" style="color:#1f5fd6">${sw('#2f80ff')}<b>⚠ 지목 ${esc(jm)}</b> · 설치 어려움</div>`;
+    if (busy) h += '<div style="color:#777">주변 주택 확인 중…</div>';
+    else if (n) {
+      if (L && L.length) L.forEach(x => { h += `<div class="lg">${sw(RING_COL[x.k], x.dash)}<span><b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))} → 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''}${x.bad ? ' <b style="color:#d32222">✕</b>' : ''}</span></div>`; });
+      else h += `<div style="color:#0b7a3a">✓ 이격 기준 거리 안에 주택으로 보이는 건물 없음</div>`;
+    }
+    if (orow) h += `<div style="color:#555;margin-top:2px">${esc(String(orow.law || '').replace(/\s.*$/, ''))} ${esc(orow.ttl || '')}${orow.tel ? ' · ' + esc(orow.tel) : ''}</div>`;
+    h += '<div style="color:#8a5a00;margin-top:2px">정확하지 않을 수 있어요. 자세한 건 관할 시·군청에 문의하세요.</div>';
+    el.innerHTML = h; el.hidden = false;
+  }
+  let restrictShapes = [];
+  function drawRestrict(hardR, jm) {
+    restrictShapes.forEach(o => o.setMap(null)); restrictShapes = [];
+    if (!parcelLL || (!hardR.length && !jm)) return;
+    const c = hardR.length ? '#9b4dff' : '#2f80ff', top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
+    restrictShapes.push(new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: c, strokeOpacity: 1, strokeStyle: 'shortdash', fillColor: c, fillOpacity: .22, zIndex: 1 }));
+    restrictShapes.push(new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.2, zIndex: 6, content: `<div class="lenTag" style="background:${c}">⚠ ${esc([...hardR.map(r => r.n), jm ? '지목 ' + jm.replace(/\s*\(.*$/, '') : ''].filter(Boolean).join(' · '))} · 설치 어려움</div>` }));
   }
   function drawNear(n, show, rules) {
     clearNear(); if (!show) return;
@@ -982,14 +1014,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const box = $('regBox'); if (!box) return;
     box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
     const regs = await regsAt(lat, lng).catch(() => []);
-    let html = `<div class="regHd">땅 규제 <small>(브이월드)</small></div>`;
+    const hardR = regs.filter(r => HARD.test(r.n)), jm = jimokHard(curJimok), orow = ordtFind(addr);
+    drawRestrict(hardR, jm);
+    legState = {}; mapLegend({ orow, hardR, jm, busy: true });
+    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#e6efff;color:#1f5fd6;border-color:#a9c6ff">⚠ 지목 ${esc(jm)}</span>` : '') : '<span class="chip">설치 제한 지역 표시 없음</span>')
+      + (orow ? `<span class="chip">${esc(String(orow.law || '').replace(/\s.*$/, ''))}</span>` : '') + '</div>';
+    html += '<div class="hint">결과는 지도 왼쪽 아래에 표시됩니다 · 정확하지 않을 수 있으니 관할 시·군청에 문의하세요</div>';
+    html += '<details class="more"><summary>땅 규제 · 조례 · 주변 거리 자세히</summary>';
     html += regs.length ? '<div class="regChips">' + regs.map(r => `<span class="chip${RED.test(r.n) ? ' red' : ''}">${esc(r.n)}</span>`).join('') + '</div>' : '<div class="hint">용도지역 정보를 찾지 못했습니다.</div>';
-    if (regs.some(r => RED.test(r.n))) html += '<div class="hint" style="color:#c01818">빨간 표시는 태양광 허가가 어렵거나 제한될 수 있는 지역입니다. 지자체에 꼭 확인하세요.</div>';
-    const orow = ordtFind(addr);
     html += orow ? ordtHtml(orow) : '<div class="verdict amb" style="margin-top:10px">이 지역은 조례 정리표에서 찾지 못했습니다. 이격 기준은 관할 시·군청에 문의하세요.</div>';
     html += '<div id="nearBox"><div class="hint" style="margin-top:8px">주변 주택·도로 거리를 재는 중…</div></div>';
     html += '<div class="regHd" style="margin-top:10px">조례 원문 태양광 조항 <small>(국가법령정보센터 · 실시간)</small></div><div id="ordinBox"><div class="hint">조례를 찾는 중…</div></div>';
-    html += '<div class="hint" style="margin-top:8px">참고용입니다. 인허가는 관할 지자체·한전에 확인하세요.</div>';
+    html += '<div class="hint" style="margin-top:8px">참고용입니다. 인허가는 관할 지자체·한전에 확인하세요.</div></details>';
     box.innerHTML = html;
     const ob = $('ordinBox'), parts = [], allArts = [];
     let lawOk = true;
@@ -1009,15 +1045,15 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       lawOk = false;
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
-    if (!ring) return;
+    if (!ring) { mapLegend({ busy: false }); return; }
     const rules = orow ? ordtRules(orow) : parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
     try {
       const n = await nearInfo(ring, addr, R), nb = $('nearBox'); if (!nb) return;
       nb.innerHTML = nearHtml(n) + (orow ? ordtCheck(rules, n) : lawOk ? (rules.length ? ruleCheck(rules, n) : '<div class="hint" style="margin-top:6px">조례에서 이격 기준 숫자를 뽑지 못했습니다. 아래 조문을 직접 확인하세요.</div>') : '');
-      const rl = $('ringLeg'); if (rl) rl.innerHTML = ringLegend(nearRings(rules, n));
+      mapLegend({ L: nearRings(rules, n), n, busy: false });
       drawNear(n, true, rules);
       $('nearShow').addEventListener('change', e => drawNear(n, e.target.checked, rules));
-    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; }
+    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); }
   }
   async function showParcel(lat, lng, alt) {
     clearParcel();
@@ -1039,7 +1075,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const P = G.makeProj(parcelLL[0][0], parcelLL[0][1]), m2 = Math.abs(G.area(parcelLL.map(([a, b]) => P.toXY(a, b))));
       const pr = f.properties || {};
       const jimok = String(pr.jibun || '').split(' ').slice(1).join(' ');
-      curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' ');
+      curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok;
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 ' + esc(jimok) : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
@@ -1243,7 +1279,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
 
   // ---------- 지붕 ----------
-  let curJibun = '';
+  let curJibun = '', curJimok = '';
   // 카드 이름: 지번 (같은 지번이 여럿이면 뒤에 1, 2, 3)
   function roofName(r) { const j = r.jibun || '지붕', same = roofs.filter(x => (x.jibun || '지붕') === j); return same.length > 1 ? `${j} ${same.indexOf(r) + 1}` : (r.jibun ? j : `지붕 ${roofs.indexOf(r) + 1}`); }
   function addRoof(r) {
@@ -1290,10 +1326,16 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const LL = ([x, y]) => { const [a, b] = P.toLL(x, y); return new K.LatLng(a, b); };
     r.shapes.poly = new K.Polygon({ map, path: r.ll.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: on ? 3 : 2, strokeColor: '#ffd400', strokeOpacity: 1, fillColor: '#ffd400', fillOpacity: .08 });
     K.event.addListener(r.shapes.poly, 'rightclick', e => showAddr(e.latLng));
+    if (r.count) {
+      const east = r.ll.reduce((m, q) => q[1] > m[1] ? q : m, r.ll[0]), cy = r.ll.reduce((a, q) => a + q[0], 0) / r.ll.length;
+      const tt = r.land ? (r.orient === 'south' ? '토지 정남향형' : '토지 인삼밭형') : r.type === 'L' ? 'ㄱ자' : r.type === 'south' ? '남향형' : '인삼밭형';
+      r.shapes.markers.push(new K.CustomOverlay({ map, position: new K.LatLng(cy, east[1]), xAnchor: -0.06, yAnchor: 0.5, zIndex: 5,
+        content: `<div class="roofTag${on ? ' on' : ''}"><b>${esc(roofName(r))}</b><br>${tt}${r.roof === 'slab' ? '·슬라브' : ''}${r.half ? '·반줄' : ''} · ${r.count}장<br><b>${fmtKW(r.count)}kW</b>${res.hmax ? ` · 최고 ${res.hmax.toFixed(2)}m` : ''}</div>` }));
+    }
     K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
     // 용마루: ◆ 끌면 평행 이동, 양 끝 ■ 끌면 길이 조절 (ㄱ자는 날개마다)
     const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), single = !res.ridges;
-    const rset = r.land ? [] : single ? [{ poly: rxy, which: r.ridge || 'long', i: 0 }] : (res.wings || []).map((w, i) => ({ poly: w, which: 'long', i }));
+    const rset = r.land || r.roof === 'slab' ? [] : single ? [{ poly: rxy, which: r.ridge || 'long', i: 0 }] : (res.wings || []).map((w, i) => ({ poly: w, which: 'long', i }));
     r.rg = r.rg || {};
     r.shapes.ridgeL = [];
     rset.forEach(({ poly, which, i }) => {
@@ -1453,7 +1495,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   // 출력용 용마루 선 전부
   function ridgeLinesOf(r, xy) {
     const R = r.result || {}, g0 = (r.rg || {})[0] || {};
-    if (r.land) return [];
+    if (r.land || r.roof === 'slab') return [];
     if (R.ridges) return R.ridges.map((l, i) => ((r.rg || {})[i] || {}).n > 1 ? spanLines(r, R.wings[i], 'long', i, false) : [l]).flat().filter(Boolean);
     if ((r.spans || 1) > 1) return spanLines(r, xy, r.ridge || 'long', 0, true);
     const l = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF, g0.t0, g0.t1); return l ? [l] : [];
@@ -1472,7 +1514,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const head = `<div class="hd"><b>${esc(roofName(r))}</b><span>${on ? '<span class="editing">배치 중</span>' : '<button type="button" class="del" data-act="sel">고치기</button>'} <button type="button" class="del xdel" data-act="del">삭제</button></span></div>
       <div class="typeTag ${r.type === 'L' ? 'south' : r.type}">${typeTxt}${r.half ? ' <small>+ 반줄</small>' : ''}</div>
       <div class="cnt">모듈 <b>${r.count}</b>장 · <b>${fmtKW(r.count)}</b>kW <small class="${R.hmax > 5.0001 ? 'over' : ''}">· 최고 ${(R.hmax || 0).toFixed(2)}m</small></div>`;
-      if (!on) return `<div class="roof" data-id="${r.id}">${head}</div>`;
+      if (!on) return `<div class="roof" data-id="${r.id}"><div class="hd"><b>${esc(roofName(r))}</b><span><small style="color:var(--mute);margin-right:6px">${r.count}장 · ${fmtKW(r.count)}kW</small><button type="button" class="del" data-act="sel">고치기</button> <button type="button" class="del xdel" data-act="del">삭제</button></span></div></div>`;
       if (r.land) return `<div class="roof on" data-id="${r.id}">${head}
       <div class="btnRow"><button type="button" class="del${r.orient !== 'south' ? ' onSrc2' : ''}" data-act="ori" data-v="building">인삼밭형</button><button type="button" class="del${r.orient === 'south' ? ' onSrc2' : ''}" data-act="ori" data-v="south">정남향형</button></div>
       <div class="g2">
@@ -1482,7 +1524,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="hint">${ginsengNote(R)} · 대지 경계선에서 3m · 앞끝~앞끝 간격 2단 8m · 3단 12m · 4단 16m</div>
       ${offN ? `<div class="hint">손으로 뺀 모듈 ${offN}장 <button type="button" class="del" data-act="reset">다시 넣기</button></div>` : ''}</div>`;
       return `<div class="roof on" data-id="${r.id}">${head}
-      <div class="btnRow">${r.type !== 'L' ? `<button type="button" class="del" data-act="ridge">↻ 용마루 돌리기</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
+      <div class="btnRow">${r.type !== 'L' ? `<button type="button" class="del" data-act="ridge">${r.roof === 'slab' ? '↻ 배치 방향 돌리기' : '↻ 용마루 돌리기'}</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
       ${r.roof !== 'slab' ? `<div class="spanRow">${r.type === 'L' ? [0, 1].map(i => `<span>날개${i + 1} 용마루 <button type="button" class="del" data-span="-1" data-w="${i}">−</button> <b>${(r.rg && r.rg[i] && r.rg[i].n) || 1}</b> <button type="button" class="del" data-span="1" data-w="${i}">+</button></span>`).join('') : `<span>용마루 <button type="button" class="del" data-span="-1">−</button> <b>${r.spans || 1}</b>개 <button type="button" class="del" data-span="1">+</button> <small>${(r.spans || 1) > 1 ? '다연동' : ''}</small></span>`}</div>` : ''}
       <div class="g2">
         <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브</option></select></div>
