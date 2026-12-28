@@ -85,20 +85,26 @@ small{color:var(--mute)}
 body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 body,input,select,textarea,button{font-family:GSRound,"Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",system-ui,sans-serif}
 h1{letter-spacing:-.01em!important}
+
+.tip{position:relative;display:inline-flex}
+.tip::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 10px);transform:translate(-50%,-4px);background:#1b2a4a;color:#fff;font-size:13px;font-weight:700;padding:7px 11px;border-radius:9px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.25);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:50}
+.tip::before{content:"";position:absolute;left:50%;top:calc(100% + 2px);transform:translate(-50%,-4px);border:5px solid transparent;border-bottom:6px solid #1b2a4a;border-top:0;opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;z-index:50}
+.tip:hover::after,.tip:hover::before{opacity:1;transform:translate(-50%,0)}
+.tip.left::after{left:0;transform:translate(0,-4px)}.tip.left:hover::after{transform:translate(0,0)}
 </style>
 </head>
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:56</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 16:12</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
     <div id="map"></div>
     <div id="mapMsg">지도를 불러오는 중…</div>
     <div class="tools">
-      <button type="button" class="pri" id="drawBtn" disabled>+ 지붕 그리기</button>
-      <button type="button" id="exclBtn" disabled style="color:#c01818;border-color:#e88">− 빼는 영역</button>
+      <span class="tip left" data-tip="지붕 모서리를 차례로 찍어 주세요 !"><button type="button" class="pri" id="drawBtn" disabled>+ 지붕 그리기</button></span>
+      <span class="tip" data-tip="벤틸레이터처럼 뺄 곳의 모서리를 찍어 주세요 !"><button type="button" id="exclBtn" disabled style="color:#c01818;border-color:#e88">− 빼는 영역</button></span>
       <button type="button" id="undoBtn" hidden>점 하나 취소</button>
       <button type="button" class="pri" id="doneBtn" hidden>그리기 완료</button>
       <button type="button" id="cancelBtn" hidden>취소</button>
@@ -1063,7 +1069,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   let site = null, siteMode = '';
   function applySite(force) {
     if (!parcel || !site) return;
-    const mode = roofs.some(r => !r.land) ? 'roof' : 'land'; if (!force && mode === siteMode) return; siteMode = mode;
+    const onHere = r => { const L = r.ll || []; if (!L.length) return false; const c = [L.reduce((a, q) => a + q[0], 0) / L.length, L.reduce((a, q) => a + q[1], 0) / L.length]; return inPoly(parcelLL, c[0], c[1]) || L.some(q => inPoly(parcelLL, q[0], q[1])); };
+    const mode = roofs.some(r => !r.land && onHere(r)) ? 'roof' : 'land';   // 지금 찾은 땅 위에 올린 건물 지붕이 있을 때만 지붕 모드 if (!force && mode === siteMode) return; siteMode = mode;
     const leg = $('mapLegend');
     if (mode === 'roof') {
       clearNear(); restrictShapes.forEach(o => o.setMap(null));
@@ -1212,7 +1219,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       });
       $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}${b.cross ? ' <small style="color:#b25b00">· 옆 지번까지 걸친 건물</small>' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
         
-        : '<div class="hint">이 땅에서 건물 정보를 찾지 못했습니다.</div>';
+        : '<div class="hint" style="color:var(--ink)">국가 건물 자료(브이월드)에 이 땅의 건물 윤곽이 아직 없습니다. 새로 지은 건물은 자료에 늦게 올라옵니다.<br><button type="button" class="out" id="bldDrawNow" style="margin-top:6px">+ 지붕 직접 그리기</button> <small>위성사진에서 지붕 모서리를 차례로 찍으면 됩니다</small></div>';
+      const dn = $('bldDrawNow'); if (dn) dn.onclick = () => $('drawBtn').click();
     } catch (e) { $('bldList').innerHTML = '<div class="hint">건물 정보를 불러오지 못했습니다.</div>'; }
   }
   $('bldList').addEventListener('click', e => {
@@ -1761,7 +1769,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
     const { c } = await drawSheetA3(), jpg = new Uint8Array(await (await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))).arrayBuffer());
     const n = roofs.reduce((a, r) => a + r.count, 0);
-    const info = Object.assign({ modules: n, kw: Math.round(n * KW * 100) / 100, watt: G.MOD.watt }, state());
+    const info = Object.assign({ modules: n, kw: Math.round(n * KW * 100) / 100, watt: G.MOD.watt }, state(), { site: roofs.length && roofs.every(r => r.land) ? '토지' : '건물' });
     const bytes = pdfFromJpeg(jpg, c.width, c.height, info);
     const name = ('배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.pdf');
     return { bytes, name, info };
