@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>태양광 배치도 만들기</title>
+<title>그린솔라 햇빛지도</title>
 <style>
 :root{color-scheme:light;--bg:#fff;--ink:#14110f;--mute:#5d5a66;--line:#dcdbe4;--field:#f6f6f9;--acc:#1d2bd8;--accInk:#fff;--warn:#b3261e;--soft:#eef0ff;--mod:#d21bd2}
 *{box-sizing:border-box;min-width:0}
@@ -86,7 +86,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:27</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:37</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -145,10 +145,10 @@ small{color:var(--mute)}
       <div><label for="title">현장 이름</label><input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다"></div>
       <div><label for="drawer">작성자</label><input id="drawer" placeholder="예: S.W.LIM"></div>
     </div>
-    <button type="button" class="pri big" id="sendBtn" hidden style="background:#0a8a3a;border-color:#0a8a3a;margin-bottom:8px">제안서 작성기로 보내기 →</button>
+    <button type="button" class="pri big" id="sendBtn" hidden style="background:#0a8a3a;border-color:#0a8a3a;margin-bottom:8px">햇살제안서로 보내기 →</button>
     <button type="button" class="pri big" id="saveBtn" disabled>배치도 저장 (PDF)</button>
     <button type="button" class="out" id="dxfBtn" disabled style="width:100%;margin-top:8px">캐드 도면 저장 (DXF)</button>
-    <div class="hint">저장한 PDF를 제안서 작성기에 넣으면 총 용량이 자동으로 들어갑니다</div>
+    <div class="hint">저장한 PDF를 햇살제안서에 넣으면 총 용량이 자동으로 들어갑니다</div>
     <div class="hint" id="saveMsg" role="status"></div>
   </aside>
 </div>
@@ -192,6 +192,32 @@ small{color:var(--mute)}
     for (let i = 0; i < n; i++) { const L1 = lines[(i - 1 + n) % n], L2 = lines[i]; out.push(intersect(L1[0], L1[1], L2[0], L2[1]) || L2[0]); }
     if (Math.sign(area(out)) !== Math.sign(area(P)) || Math.abs(area(out)) < 0.5) return [];
     return out;
+  }
+  // 짧은 변·거의 일직선 점 정리 (이격선이 꼬이지 않게)
+  function simplifyPoly(P, tol) {
+    let Q = P.slice(), changed = true;
+    while (changed && Q.length > 3) {
+      changed = false;
+      for (let i = 0; i < Q.length && Q.length > 3; i++) {
+        const a = Q[(i - 1 + Q.length) % Q.length], b = Q[i], c = Q[(i + 1) % Q.length];
+        const dx = c[0] - a[0], dy = c[1] - a[1], L = Math.hypot(dx, dy) || 1, h = Math.abs((b[0] - a[0]) * dy - (b[1] - a[1]) * dx) / L;
+        if (h < tol || Math.hypot(b[0] - a[0], b[1] - a[1]) < tol) { Q.splice(i, 1); changed = true; i--; }
+      }
+    }
+    return Q;
+  }
+  function segDist(p, a, b) { const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1; let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; t = Math.max(0, Math.min(1, t)); return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); }
+  function inPolyXY(P, q) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > q[1]) !== (b[1] > q[1]) && q[0] < (b[0] - a[0]) * (q[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  // 모듈(4점)이 테두리 안에 있고 테두리에서 d 이상 떨어졌는지 (실제 거리로 다시 확인)
+  function clearOf(R, m, d) {
+    if (!m.every(q => inPolyXY(R, q))) return false;
+    for (let i = 0; i < R.length; i++) {
+      const a = R[i], b = R[(i + 1) % R.length];
+      for (let k = 0; k < 4; k++) if (segDist(m[k], a, b) < d - 0.02) return false;
+      if (inPolyXY(m, a)) return false;                                     // 테두리 꼭짓점이 모듈 안으로 파고든 경우
+      for (let k = 0; k < 4; k++) if (segDist(a, m[k], m[(k + 1) % 4]) < d - 0.02) return false;
+    }
+    return true;
   }
   function scan(P, y) {
     const xs = [];
@@ -457,7 +483,7 @@ small{color:var(--mute)}
     const spanPts = nSp > 1 ? spanF.map(f => { const l = ridgeLine(poly, opt.ridge, f); return l ? [(l[0][0] + l[1][0]) / 2, (l[0][1] + l[1][1]) / 2] : null; }).filter(Boolean) : null;
     const rl0 = opt.land ? null : ridgeLine(poly, opt.ridge, opt.ridgeF), rp = rl0 ? [(rl0[0][0] + rl0[1][0]) / 2, (rl0[0][1] + rl0[1][1]) / 2] : null;
     const tryOne = (fdeg) => {
-      const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(R, edge);
+      const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(simplifyPoly(R, 0.15), edge);
       if (P.length < 3) return { modules: [], inner: [], deg, port: 0, half: 0 };
       let res, alt = null;
       const slab = opt.roof === 'slab', slopeDeg = opt.slope == null || opt.slope === '' ? 13 : +opt.slope;
@@ -478,6 +504,7 @@ small{color:var(--mute)}
         if (opt.land) res = auto ? ginsengLayout(P, [2, 3, 4], null, yMin, 0, !!opt.half) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, 0, !!opt.half);
         else res = auto ? ginsengLayout(P, [2, 3], null, yMin, zr, !!opt.half) : ginsengLayout(P, [+opt.rows], opt.pitch, yMin, zr, !!opt.half);
       } else res = stackLayout(P, slab ? (() => 0) : (spanPts ? multiZ(R, slopeDeg, spanPts.map(q => rot(q, a)[1])) : roofZ(R, slopeDeg, rp ? rot(rp, a)[1] : null)), w0, !!opt.half);
+      res.port = res.port.filter(m => clearOf(R, m, edge)); res.half = res.half.filter(m => clearOf(R, m, edge));   // 이격 거리 실측 확인
       const xr = xRange(res.port.concat(res.half));
       const shadeLines = (res.groups || []).map(g => ({ a: rot([xr[0], g.yb], deg * RAD), b: rot([xr[1], g.yb], deg * RAD), top: g.top }));
       const back = pts => pts.map(p => rot(p, deg * RAD));
@@ -636,7 +663,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     map = new K.Map($('map'), { center: new K.LatLng(36.5, 127.8), level: 12, mapTypeId: K.MapTypeId.SKYVIEW, disableDoubleClickZoom: true });
     geocoder = new K.services.Geocoder(); places = new K.services.Places();
     $('mapMsg').hidden = true; $('drawBtn').disabled = false; $('exclBtn').disabled = false; $('findBtn').disabled = false;
-    // 제안서 작성기에서 현장 주소를 넘겨 열었으면 바로 찾기
+    // 햇살제안서에서 현장 주소를 넘겨 열었으면 바로 찾기
     setTimeout(() => { const q = new URLSearchParams(location.search).get('q'); if (q && $('addr')) { $('addr').value = q; $('findForm').requestSubmit(); } }, 600);
     K.event.addListener(map, 'click', e => { if (drawing) addPoint(e.latLng); else if (addrTip) { addrTip.setMap(null); addrTip = null; } });
     K.event.addListener(map, 'rightclick', e => showAddr(e.latLng));
@@ -846,7 +873,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     }
     if (orow) h += `<div style="color:#555;margin-top:2px">${esc(String(orow.law || '').replace(/\s.*$/, ''))} ${esc(orow.ttl || '')}${orow.tel ? ' · ' + esc(orow.tel) : ''}</div>`;
     h += '<div style="color:#8a5a00;margin-top:2px">정확하지 않을 수 있어요. 자세한 건 관할 시·군청에 문의하세요.</div>';
-    el.innerHTML = h; el.hidden = false;
+    el.innerHTML = h; el.hidden = roofs.some(r => !r.land);
   }
   let restrictShapes = [];
   function drawRestrict(hardR, jm) {
@@ -855,6 +882,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const c = '#9b4dff', top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
     restrictShapes.push(new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: c, strokeOpacity: 1, strokeStyle: 'shortdash', fillColor: c, fillOpacity: .22, zIndex: 1 }));
     restrictShapes.push(new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.2, zIndex: 6, content: `<div class="lenTag" style="background:${c}">⚠ ${esc(hardR.map(r => r.n).join(' · '))} · 설치 어려움</div>` }));
+    if (roofs.some(r => !r.land)) restrictShapes.forEach(o => o.setMap(null));
   }
   function drawNear(n, show, rules) {
     clearNear(); if (!show) return;
@@ -1026,6 +1054,28 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const pb = $('parcelBox'), ph = $('parcelHead'); if (pb) pb.className = 'roof ' + (bad == null ? 'wait' : bad ? 'bad' : 'ok');
     if (ph) { ph.style.color = bad == null ? '#555' : bad ? '#d01818' : '#12803c'; ph.textContent = bad == null ? '찾은 땅 · 확인 중…' : bad ? '찾은 땅 · 설치 어려워 보임' : '찾은 땅 · 설치 가능해 보임'; }
   }
+  // 건물(지붕)에 배치할 땐 땅 분석(이격 띠·빨간 판정)을 숨김: 지붕형은 개정법상 이격거리 적용 제외
+  let site = null, siteMode = '';
+  function applySite(force) {
+    if (!parcel || !site) return;
+    const mode = roofs.some(r => !r.land) ? 'roof' : 'land'; if (!force && mode === siteMode) return; siteMode = mode;
+    const leg = $('mapLegend');
+    if (mode === 'roof') {
+      clearNear(); restrictShapes.forEach(o => o.setMap(null));
+      parcel.setOptions({ strokeColor: '#ffffff', strokeOpacity: .7, strokeWeight: 2, strokeStyle: 'shortdash', fillOpacity: 0 });
+      if (parcelLabel) parcelLabel.setMap(null);
+      const jn = jimokName(curJimok), top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
+      parcelLabel = new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.25, zIndex: 6, content: `<div class="lenTag" style="background:rgba(20,17,15,.72)">${esc(curJibun)}${jn ? ' · 지목 ' + esc(jn) : ''} · 지붕 위 태양광 (이격거리 적용 제외)</div>` });
+      if (leg) leg.hidden = true;
+      const pb = $('parcelBox'), ph = $('parcelHead'); if (pb) pb.className = 'roof wait'; if (ph) { ph.style.color = '#333'; ph.textContent = '찾은 땅 · 지붕에 배치 중'; }
+    } else {
+      parcel.setOptions({ strokeOpacity: 1, strokeWeight: 3, strokeStyle: 'solid' });
+      restrictShapes.forEach(o => o.setMap(map));
+      parcelVerdict(site.bad, site.why || []);
+      if (site.n) drawNear(site.n, !$('nearShow') || $('nearShow').checked, site.rules);
+      if (leg && legState.orow !== undefined) leg.hidden = false;
+    }
+  }
   async function showRegs(lat, lng, addr, ring) {
     const box = $('regBox'); if (!box) return;
     box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
@@ -1062,7 +1112,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
     const why0 = [...hardR.map(r => r.n), jm ? '임야는 태양광 설치에 적합하지 않은 지목입니다' : ''].filter(Boolean);
-    if (!ring) { mapLegend({ busy: false }); parcelVerdict(why0.length > 0, why0); return; }
+    if (!ring) { mapLegend({ busy: false }); site = { bad: why0.length > 0, why: why0 }; applySite(true); return; }
     const rules = orow ? ordtRules(orow) : parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
     try {
       const n = await nearInfo(ring, addr, R), nb = $('nearBox'); if (!nb) return;
@@ -1071,10 +1121,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const cnt = (arr, d) => arr.filter(x => x.d <= d).length;
       const hb = rules.filter(r => r.kind === 'house' && !r.over && r.src !== '법참고' && (r.area === 'all' || (r.area === 'dong') === n.isDong)).find(r => cnt(n.houses, r.d) + cnt(n.unknown, r.d) >= r.n);
       const why = hb ? [...why0, `${hb.d}m 안 주택 ${hb.n}호 이상`] : why0;
-      parcelVerdict(why.length > 0, why);
-      drawNear(n, true, rules);
-      $('nearShow').addEventListener('change', e => drawNear(n, e.target.checked, rules));
-    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); parcelVerdict(why0.length > 0, why0); }
+      site = { bad: why.length > 0, why, n, rules }; applySite(true);
+      $('nearShow').addEventListener('change', e => { if (siteMode !== 'roof') drawNear(n, e.target.checked, rules); });
+    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); site = { bad: why0.length > 0, why: why0 }; applySite(true); }
   }
   async function showParcel(lat, lng, alt) {
     clearParcel();
@@ -1097,7 +1146,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const pr = f.properties || {};
       const jimok = ((String(pr.jibun || '').trim().match(/([가-힣]+)\s*$/) || [])[1] || '').replace(/^산$/, '');
       curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok;
-      parcelVerdict(null, []);
+      site = null; siteMode = ''; parcelVerdict(null, []);
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 <b>' + esc(jimokName(jimok)) + '</b>' : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
@@ -1567,6 +1616,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const n = roofs.reduce((s, r) => s + r.count, 0);
     $('total').innerHTML = roofs.length ? `합계 <b>${n.toLocaleString('ko-KR')}</b>장 · <b>${fmtKW(n)}</b>kW <small>(650W × ${n}장)</small>` : '';
     $('saveBtn').disabled = !n; $('dxfBtn').disabled = !n; $('sendBtn').disabled = !n;
+    if (typeof applySite === 'function') applySite();
     srcBtns();
   }
   $('roofs').addEventListener('click', e => {
@@ -1677,7 +1727,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     return new Promise(ok => { logo.onload = () => { const lh = 130, lw = logo.width * lh / logo.height; g.drawImage(logo, split + (W - M - split - lw) / 2, ty + 18, lw, lh); g.font = `24px ${F}`; g.textAlign = 'center'; const d = new Date(); g.fillText(`작성일 ${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`, split + (W - M - split) / 2, ty + 190); ok(c); }; });
   }
 
-  // PNG 안에 배치 정보(모듈 수, kW, 지붕 좌표)를 넣음 → 제안서 작성기가 읽어 총 용량을 채움
+  // PNG 안에 배치 정보(모듈 수, kW, 지붕 좌표)를 넣음 → 햇살제안서가 읽어 총 용량을 채움
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
   const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
   function withInfo(png, info) {
@@ -1711,16 +1761,16 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const name = ('배치도_' + ($('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.pdf');
     return { bytes, name, info };
   }
-  // 제안서 작성기에서 열었으면: 만든 배치도를 그 창으로 바로 보냄
+  // 햇살제안서에서 열었으면: 만든 배치도를 그 창으로 바로 보냄
   const openerWin = (() => { try { return window.opener && !window.opener.closed ? window.opener : null; } catch (e) { return null; } })();
   if (openerWin || new URLSearchParams(location.search).get('from') === 'proposal') { const b = $('sendBtn'); if (b) b.hidden = false; }
-  window.addEventListener('message', e => { if (e.data && e.data.type === 'gsLayoutOk') $('saveMsg').textContent = '제안서 작성기에 넣었습니다. 작성기 창에서 확인하세요.'; });
+  window.addEventListener('message', e => { if (e.data && e.data.type === 'gsLayoutOk') $('saveMsg').textContent = '햇살제안서에 넣었습니다. 햇살제안서 창에서 확인하세요.'; });
   $('sendBtn').addEventListener('click', async () => {
     const w = (() => { try { return window.opener && !window.opener.closed ? window.opener : null; } catch (e) { return null; } })();
-    if (!w) { $('saveMsg').textContent = '제안서 작성기 창을 찾지 못했습니다. 작성기에서 [배치도 만들기 열기]로 다시 열거나, [배치도 저장 (PDF)] 후 끌어다 넣어 주세요.'; return; }
+    if (!w) { $('saveMsg').textContent = '햇살제안서 창을 찾지 못했습니다. 햇살제안서에서 [햇빛지도 열기]로 다시 열거나, [배치도 저장 (PDF)] 후 끌어다 넣어 주세요.'; return; }
     const r = await buildPdf(); if (!r) return;
     w.postMessage({ type: 'gsLayout', pdf: r.bytes, name: r.name, kw: r.info.kw, modules: r.info.modules }, '*');
-    $('saveMsg').textContent = '제안서 작성기로 보냈습니다: ' + r.info.kw + 'kW';
+    $('saveMsg').textContent = '햇살제안서로 보냈습니다: ' + r.info.kw + 'kW';
   });
   $('saveBtn').addEventListener('click', async () => {
     const r = await buildPdf(); if (!r) return; const { bytes, name, info } = r;
