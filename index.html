@@ -84,7 +84,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:07</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:14</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -107,8 +107,8 @@ small{color:var(--mute)}
     <form id="findForm" class="row"><input id="addr" placeholder="예: 월촌리 2038-1 · 녹산산업중로 333 · ○○공장" autocomplete="off"><button type="submit" class="pri" id="findBtn" disabled>찾기</button></form>
     <div class="hint" id="findMsg"></div>
 
-    <div id="parcelBox" class="roof" hidden style="border-color:#ff2d2d">
-      <div class="hd"><b style="color:#d01818">찾은 땅 (빨간 테두리)</b></div>
+    <div id="parcelBox" class="roof" hidden style="border-color:#19a34f">
+      <div class="hd"><b style="color:#12803c">찾은 땅</b></div>
       <div class="hint" id="parcelInfo" style="color:var(--ink)"></div>
       <div id="bldList"></div>
       <div id="regBox" class="regBox" hidden></div>
@@ -826,8 +826,9 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     return L.sort((a, b) => a.d - b.d);
   }
   const HARD = /개발제한구역|농업진흥구역|자연환경보전지역|역사문화환경보존지역|보전녹지|상수원보호구역|문화유산|국가유산/;
-  const JIMOK_HARD = { '임': '임야 (산지전용·경사도 기준)', '묘': '묘지', '천': '하천', '구': '구거', '도': '도로', '제': '제방', '유': '유지(저수지 등)', '철': '철도용지', '수': '수도용지', '학': '학교용지', '공': '공원', '사': '사적지', '종': '종교용지' };
-  const jimokHard = j => { j = String(j || '').trim(); const k = Object.keys(JIMOK_HARD).find(c => j.startsWith(c)); return k ? JIMOK_HARD[k] : ''; };
+  const JIMOK_NAME = { '전': '전', '답': '답', '과': '과수원', '목': '목장용지', '임': '임야', '광': '광천지', '염': '염전', '대': '대', '장': '공장용지', '학': '학교용지', '차': '주차장', '주': '주유소용지', '창': '창고용지', '도': '도로', '철': '철도용지', '제': '제방', '천': '하천', '구': '구거', '유': '유지', '양': '양어장', '수': '수도용지', '공': '공원', '체': '체육용지', '원': '유원지', '종': '종교용지', '사': '사적지', '묘': '묘지', '잡': '잡종지' };
+  const jimokName = j => { j = String(j || '').trim(); return j.length === 1 && JIMOK_NAME[j] ? JIMOK_NAME[j] : j; };
+  const jimokHard = j => /^임/.test(String(j || '').trim()) ? '임야' : '';
   let legState = {};
   function mapLegend(st) {
     legState = Object.assign(legState, st || {});
@@ -835,7 +836,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const sw = (c, dash) => `<i style="border-top-color:${c};border-top-style:${dash ? 'dashed' : 'solid'}"></i>`;
     let h = `<button type="button" class="x" onclick="this.parentNode.hidden=true">✕</button><b>${esc(curJibun || '찾은 땅')}</b>`;
     (hardR || []).forEach(r => { h += `<div class="lg" style="color:#7a2bd6">${sw('#9b4dff')}<b>⚠ ${esc(r.n)}</b> · 설치 어려움</div>`; });
-    if (jm) h += `<div class="lg" style="color:#1f5fd6">${sw('#2f80ff')}<b>⚠ 지목 ${esc(jm)}</b> · 설치 어려움</div>`;
+    if (jm) h += `<div class="lg" style="color:#c05a00">${sw('#ff8a00')}<b>⚠ 지목 임야</b> · 태양광 설치에 부적합</div>`;
     if (busy) h += '<div style="color:#777">주변 주택 확인 중…</div>';
     else if (n) {
       if (L && L.length) L.forEach(x => { h += `<div class="lg">${sw(RING_COL[x.k], x.dash)}<span><b>${x.d}m</b> ${esc([...new Set(x.shorts)].join(' / '))} → 주택 ${x.h}동${x.u ? ` · 미상 ${x.u}` : ''}${x.bad ? ' <b style="color:#d32222">✕</b>' : ''}</span></div>`; });
@@ -848,10 +849,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   let restrictShapes = [];
   function drawRestrict(hardR, jm) {
     restrictShapes.forEach(o => o.setMap(null)); restrictShapes = [];
-    if (!parcelLL || (!hardR.length && !jm)) return;
-    const c = hardR.length ? '#9b4dff' : '#2f80ff', top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
+    if (!parcelLL || !hardR.length) return;
+    if (parcel) parcel.setOptions({ strokeColor: '#9b4dff' });
+    const c = '#9b4dff', top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
     restrictShapes.push(new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: c, strokeOpacity: 1, strokeStyle: 'shortdash', fillColor: c, fillOpacity: .22, zIndex: 1 }));
-    restrictShapes.push(new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.2, zIndex: 6, content: `<div class="lenTag" style="background:${c}">⚠ ${esc([...hardR.map(r => r.n), jm ? '지목 ' + jm.replace(/\s*\(.*$/, '') : ''].filter(Boolean).join(' · '))} · 설치 어려움</div>` }));
+    restrictShapes.push(new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.2, zIndex: 6, content: `<div class="lenTag" style="background:${c}">⚠ ${esc(hardR.map(r => r.n).join(' · '))} · 설치 어려움</div>` }));
   }
   function drawNear(n, show, rules) {
     clearNear(); if (!show) return;
@@ -1017,7 +1019,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const hardR = regs.filter(r => HARD.test(r.n)), jm = jimokHard(curJimok), orow = ordtFind(addr);
     drawRestrict(hardR, jm);
     legState = {}; mapLegend({ orow, hardR, jm, busy: true });
-    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#e6efff;color:#1f5fd6;border-color:#a9c6ff">⚠ 지목 ${esc(jm)}</span>` : '') : '<span class="chip">설치 제한 지역 표시 없음</span>')
+    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#fff0e0;color:#c05a00;border-color:#ffc58a">⚠ 임야 · 태양광 설치에 부적합</span>` : '') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
       + (orow ? `<span class="chip">${esc(String(orow.law || '').replace(/\s.*$/, ''))}</span>` : '') + '</div>';
     html += '<div class="hint">결과는 지도 왼쪽 아래에 표시됩니다 · 정확하지 않을 수 있으니 관할 시·군청에 문의하세요</div>';
     html += '<details class="more"><summary>땅 규제 · 조례 · 주변 거리 자세히</summary>';
@@ -1068,7 +1070,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const g = f.geometry, polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
       const ring = polys.map(p => p[0]).sort((a, b) => b.length - a.length)[0];   // 가장 큰 바깥 테두리
       parcelLL = ring.map(([x, y]) => [y, x]);
-      parcel = new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: '#ff2d2d', strokeOpacity: 1, fillColor: '#ff2d2d', fillOpacity: .06, zIndex: 1 });
+      parcel = new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: '#19c35a', strokeOpacity: 1, fillColor: '#19c35a', fillOpacity: .08, zIndex: 1 });
       K.event.addListener(parcel, 'rightclick', e => showAddr(e.latLng));
       K.event.addListener(parcel, 'click', e => { if (drawing) addPoint(e.latLng); });
       // 면적 (평면 근사)
@@ -1076,7 +1078,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const pr = f.properties || {};
       const jimok = String(pr.jibun || '').split(' ').slice(1).join(' ');
       curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok;
-      $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 ' + esc(jimok) : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
+      { const top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]), jn = jimokName(jimok), forest = !!jimokHard(jimok);
+        if (forest) parcel.setOptions({ strokeColor: '#ff8a00', fillColor: '#ff8a00', fillOpacity: .12 });
+        parcelLabel = new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.25, zIndex: 6,
+          content: `<div class="lenTag" style="background:${forest ? 'rgba(224,110,0,.95)' : 'rgba(18,128,60,.92)'}">${esc(curJibun)}${jn ? ' · 지목 ' + esc(jn) : ''}${forest ? ' · ⚠ 임야는 태양광 설치에 부적합' : ''}</div>` }); }
+      $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 <b>' + esc(jimokName(jimok)) + '</b>' : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
       loadBuildings(ring);
