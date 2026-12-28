@@ -103,7 +103,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 16:56</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 17:23</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -164,6 +164,9 @@ h1{letter-spacing:-.01em!important}
       <div><label for="title">현장 이름</label><input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다"></div>
       <div><label for="drawer">작성자</label><input id="drawer" placeholder="예: S.W.LIM"></div>
     </div>
+    <div style="display:flex;align-items:center;gap:8px;margin:2px 0 8px"><label for="minScale" style="margin:0;white-space:nowrap">도면 축척</label>
+      <select id="minScale" style="flex:1"><option value="100">1:100 부터 (건물 크게 · 사진 흐림)</option><option value="150">1:150 부터</option><option value="200" selected>1:200 부터 (사진 또렷 · 추천)</option><option value="300">1:300 부터 (사진 가장 또렷)</option></select></div>
+    <div class="hint" style="margin:-4px 0 8px">위성사진은 한 점이 약 25cm라 1:100에서는 뭉개집니다. 건물이 크면 저절로 더 큰 축척이 됩니다.</div>
     <button type="button" class="pri big" id="sendBtn" hidden style="background:#0a8a3a;border-color:#0a8a3a;margin-bottom:8px">햇살제안서로 보내기 →</button>
     <button type="button" class="pri big" id="saveBtn" disabled>배치도 저장 (PDF)</button>
     <button type="button" class="out" id="dxfBtn" disabled style="width:100%;margin-top:8px">캐드 도면 저장 (DXF)</button>
@@ -893,7 +896,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       if (r.kind === 'road' && (r.over || !(nearRoad < r.d))) continue;                      // 개정법엔 태양광 도로 이격 없음
       const k = r.kind === 'house' ? (r.src === '법' || r.src === '법참고' ? 'law' : r.over ? 'old' : 'house') : r.kind;
       const short = k === 'law' ? `법 상한 · 주택 ${r.n}호 이상이면 불가` : k === 'house' ? `조례 기준 · 주택 ${r.n}호 이상이면 불가` : k === 'old' ? `옛 조례 ${r.n}호 · 새 신청엔 적용 어려움` : '도로 이격';
-      const bad = r.kind === 'house' && k !== 'old' && h + u >= r.n;
+      const bad = r.kind === 'house' && k !== 'old' && h >= r.n;
       const hit = L.find(x => x.d === r.d);
       if (hit) { hit.shorts.push(short); hit.bad = hit.bad || bad; if (k === 'house') hit.k = 'house'; continue; }
       L.push({ d: r.d, k, dash: k === 'old', shorts: [short], h, u, bad, n: r.n, names: [short] });
@@ -1180,7 +1183,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       nb.innerHTML = nearHtml(n) + (orow ? ordtCheck(rules, n) : lawOk ? (rules.length ? ruleCheck(rules, n) : '<div class="hint" style="margin-top:6px">조례에서 이격 기준 숫자를 뽑지 못했습니다. 아래 조문을 직접 확인하세요.</div>') : '');
       mapLegend({ L: nearRings(rules, n), n, busy: false });
       const cnt = (arr, d) => arr.filter(x => x.d <= d).length;
-      const hb = rules.filter(r => r.kind === 'house' && !r.over && r.src !== '법참고' && (r.area === 'all' || (r.area === 'dong') === n.isDong)).find(r => cnt(n.houses, r.d) + cnt(n.unknown, r.d) >= r.n);
+      const hb = rules.filter(r => r.kind === 'house' && !r.over && r.src !== '법참고' && (r.area === 'all' || (r.area === 'dong') === n.isDong)).find(r => cnt(n.houses, r.d) >= r.n);   // 주택으로 확인된 건물만 셈 (용도 미상 창고·축사·하우스는 띠와 같이 빼고 셈)
       const why = hb ? [...why0, `${hb.d}m 안 주택 ${hb.n}호 이상`] : why0;
       site = { bad: why.length > 0, why, n, rules }; applySite(true);
       $('nearShow').addEventListener('change', e => { if (siteMode !== 'roof') drawNear(n, e.target.checked, rules); });
@@ -1861,7 +1864,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
     const [dx0, dy0, dx1, dy1] = SH.DA, dw = dx1 - dx0, dh = dy1 - dy0;
     const need = Math.max((x1 - x0) * 1.1 * 1000 / dw, (y1 - y0) * 1.1 * 1000 / dh, 1);
-    const s = SCALES.find(v => v >= need) || Math.ceil(need / 1000) * 1000;
+    const minS = +(($('minScale') || {}).value || 100) || 100, s = SCALES.find(v => v >= Math.max(need, minS)) || Math.ceil(need / 1000) * 1000;
     const gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, cx = (dx0 + dx1) / 2, cy = (dy0 + dy1) / 2, f = 1000 / s;
     const toS = ([x, y]) => [cx + (x - gx) * f, cy - (y - gy) * f];
     const toM = ([sx, sy]) => [gx + (sx - cx) / f, gy - (sy - cy) / f];
@@ -2095,6 +2098,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $('saveMsg').textContent = '저장했습니다: ' + name;
   }
+  try { const v = localStorage.getItem('gsMinScale'); if (v && $('minScale').querySelector(`option[value="${v}"]`)) $('minScale').value = v; } catch (e) {}
+  $('minScale').addEventListener('change', () => { try { localStorage.setItem('gsMinScale', $('minScale').value); } catch (e) {} });
   window.__makeDxf = () => makeDxf(); window.__sheet = () => drawSheetA3();
   // 저장했던 배치도 그림을 끌어다 놓으면 다시 고칠 수 있음
   document.addEventListener('dragover', e => e.preventDefault());
