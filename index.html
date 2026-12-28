@@ -25,6 +25,8 @@ header p{margin:0;color:var(--mute);font-size:13px}
 #drawTip[hidden]{display:none}
 .roofTag{background:rgba(20,17,15,.78);color:#fff;font-size:12px;line-height:1.35;padding:4px 8px;border-radius:7px;white-space:nowrap;pointer-events:none;border-left:3px solid #ffd400}.roofTag.on{background:rgba(20,17,15,.9);border-left-color:#00e5ff}
 #mapLegend{position:absolute;left:10px;bottom:10px;z-index:4;background:rgba(255,255,255,.94);border-radius:10px;padding:8px 10px;font-size:12px;line-height:1.55;max-width:min(340px,80%);box-shadow:0 2px 10px rgba(0,0,0,.25)}#mapLegend[hidden]{display:none}#mapLegend .x{float:right;border:0;background:none;font-size:15px;line-height:1;cursor:pointer;color:#666;min-height:0;padding:0 0 0 8px}#mapLegend .lg{display:flex;align-items:center;gap:6px}#mapLegend .lg i{flex:none;display:inline-block;width:18px;height:0;border-top:3px solid}
+.regMore{margin-top:8px}.regMore>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:9px;background:#eef1ff;border:1px solid #c5cdfa;color:#1d2bd8;font-weight:700;font-size:14px}.regMore>summary::-webkit-details-marker{display:none}.regMore>summary::before{content:'▶';display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#1d2bd8;color:#fff;font-size:11px;transition:transform .15s}.regMore[open]>summary::before{transform:rotate(90deg)}
+#parcelBox.ok{border-color:#19a34f!important}#parcelBox.bad{border-color:#e02424!important;background:#fff6f6}#parcelBox.wait{border-color:#9aa0a6!important}
 .regSum{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:13px}
 .help{font-size:12.5px;color:var(--mute);margin:-2px 0 4px}.help summary{cursor:pointer;color:var(--acc);font-weight:600}.help ul{margin:6px 0 0;padding-left:18px}.help li{margin:2px 0}
 .lenTag{background:rgba(20,17,15,.85);color:#fff;font-size:12.5px;font-weight:700;padding:2px 7px;border-radius:6px;white-space:nowrap;pointer-events:none}
@@ -84,7 +86,7 @@ small{color:var(--mute)}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:14</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>태양광 배치도 만들기 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.28 15:20</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -107,8 +109,8 @@ small{color:var(--mute)}
     <form id="findForm" class="row"><input id="addr" placeholder="예: 월촌리 2038-1 · 녹산산업중로 333 · ○○공장" autocomplete="off"><button type="submit" class="pri" id="findBtn" disabled>찾기</button></form>
     <div class="hint" id="findMsg"></div>
 
-    <div id="parcelBox" class="roof" hidden style="border-color:#19a34f">
-      <div class="hd"><b style="color:#12803c">찾은 땅</b></div>
+    <div id="parcelBox" class="roof wait" hidden>
+      <div class="hd"><b id="parcelHead" style="color:#555">찾은 땅 · 확인 중…</b></div>
       <div class="hint" id="parcelInfo" style="color:var(--ink)"></div>
       <div id="bldList"></div>
       <div id="regBox" class="regBox" hidden></div>
@@ -850,7 +852,6 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   function drawRestrict(hardR, jm) {
     restrictShapes.forEach(o => o.setMap(null)); restrictShapes = [];
     if (!parcelLL || !hardR.length) return;
-    if (parcel) parcel.setOptions({ strokeColor: '#9b4dff' });
     const c = '#9b4dff', top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
     restrictShapes.push(new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: c, strokeOpacity: 1, strokeStyle: 'shortdash', fillColor: c, fillOpacity: .22, zIndex: 1 }));
     restrictShapes.push(new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.2, zIndex: 6, content: `<div class="lenTag" style="background:${c}">⚠ ${esc(hardR.map(r => r.n).join(' · '))} · 설치 어려움</div>` }));
@@ -1012,6 +1013,19 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       + rows.map(r => `<div class="rule ${r.st}"><span class="ic">${ic[r.st]}</span><div><b>${esc(r.head)}</b> · ${esc(r.msg)}</div></div>`).join('')
       + '<div class="hint" style="margin-top:4px">정확하지 않을 수 있습니다. 최종 판단은 관할 시·군청에 문의하세요.</div>';
   }
+  // 설치 가능해 보이면 초록, 하나라도 걸리면 빨강 (null = 확인 중)
+  function parcelVerdict(bad, why) {
+    if (!parcel || !parcelLL) return;
+    const c = bad == null ? '#c8ccd2' : bad ? '#ff2d2d' : '#19c35a';
+    parcel.setOptions({ strokeColor: c, fillColor: c, fillOpacity: bad ? .14 : .08 });
+    const jn = jimokName(curJimok), top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]);
+    if (parcelLabel) parcelLabel.setMap(null);
+    const bg = bad == null ? 'rgba(90,96,104,.9)' : bad ? 'rgba(210,24,24,.94)' : 'rgba(18,128,60,.92)';
+    const tail = bad == null ? ' · 확인 중…' : bad ? ' · ⚠ ' + why.join(' · ') : ' · ✓ 설치 가능해 보임';
+    parcelLabel = new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.25, zIndex: 6, content: `<div class="lenTag" style="background:${bg}">${esc(curJibun)}${jn ? ' · 지목 ' + esc(jn) : ''}${esc(tail)}</div>` });
+    const pb = $('parcelBox'), ph = $('parcelHead'); if (pb) pb.className = 'roof ' + (bad == null ? 'wait' : bad ? 'bad' : 'ok');
+    if (ph) { ph.style.color = bad == null ? '#555' : bad ? '#d01818' : '#12803c'; ph.textContent = bad == null ? '찾은 땅 · 확인 중…' : bad ? '찾은 땅 · 설치 어려워 보임' : '찾은 땅 · 설치 가능해 보임'; }
+  }
   async function showRegs(lat, lng, addr, ring) {
     const box = $('regBox'); if (!box) return;
     box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
@@ -1022,7 +1036,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#fff0e0;color:#c05a00;border-color:#ffc58a">⚠ 임야 · 태양광 설치에 부적합</span>` : '') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
       + (orow ? `<span class="chip">${esc(String(orow.law || '').replace(/\s.*$/, ''))}</span>` : '') + '</div>';
     html += '<div class="hint">결과는 지도 왼쪽 아래에 표시됩니다 · 정확하지 않을 수 있으니 관할 시·군청에 문의하세요</div>';
-    html += '<details class="more"><summary>땅 규제 · 조례 · 주변 거리 자세히</summary>';
+    html += '<details class="regMore"><summary>땅 규제 · 조례 · 주변 거리 자세히 보기</summary>';
     html += regs.length ? '<div class="regChips">' + regs.map(r => `<span class="chip${RED.test(r.n) ? ' red' : ''}">${esc(r.n)}</span>`).join('') + '</div>' : '<div class="hint">용도지역 정보를 찾지 못했습니다.</div>';
     html += orow ? ordtHtml(orow) : '<div class="verdict amb" style="margin-top:10px">이 지역은 조례 정리표에서 찾지 못했습니다. 이격 기준은 관할 시·군청에 문의하세요.</div>';
     html += '<div id="nearBox"><div class="hint" style="margin-top:8px">주변 주택·도로 거리를 재는 중…</div></div>';
@@ -1047,15 +1061,20 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       lawOk = false;
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
-    if (!ring) { mapLegend({ busy: false }); return; }
+    const why0 = [...hardR.map(r => r.n), jm ? '임야는 태양광 설치에 부적합' : ''].filter(Boolean);
+    if (!ring) { mapLegend({ busy: false }); parcelVerdict(why0.length > 0, why0); return; }
     const rules = orow ? ordtRules(orow) : parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
     try {
       const n = await nearInfo(ring, addr, R), nb = $('nearBox'); if (!nb) return;
       nb.innerHTML = nearHtml(n) + (orow ? ordtCheck(rules, n) : lawOk ? (rules.length ? ruleCheck(rules, n) : '<div class="hint" style="margin-top:6px">조례에서 이격 기준 숫자를 뽑지 못했습니다. 아래 조문을 직접 확인하세요.</div>') : '');
       mapLegend({ L: nearRings(rules, n), n, busy: false });
+      const cnt = (arr, d) => arr.filter(x => x.d <= d).length;
+      const hb = rules.filter(r => r.kind === 'house' && !r.over && r.src !== '법참고' && (r.area === 'all' || (r.area === 'dong') === n.isDong)).find(r => cnt(n.houses, r.d) + cnt(n.unknown, r.d) >= r.n);
+      const why = hb ? [...why0, `${hb.d}m 안 주택 ${hb.n}호 이상`] : why0;
+      parcelVerdict(why.length > 0, why);
       drawNear(n, true, rules);
       $('nearShow').addEventListener('change', e => drawNear(n, e.target.checked, rules));
-    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); }
+    } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); parcelVerdict(why0.length > 0, why0); }
   }
   async function showParcel(lat, lng, alt) {
     clearParcel();
@@ -1070,18 +1089,15 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const g = f.geometry, polys = g.type === 'MultiPolygon' ? g.coordinates : [g.coordinates];
       const ring = polys.map(p => p[0]).sort((a, b) => b.length - a.length)[0];   // 가장 큰 바깥 테두리
       parcelLL = ring.map(([x, y]) => [y, x]);
-      parcel = new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: '#19c35a', strokeOpacity: 1, fillColor: '#19c35a', fillOpacity: .08, zIndex: 1 });
+      parcel = new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: '#c8ccd2', strokeOpacity: 1, fillColor: '#c8ccd2', fillOpacity: .08, zIndex: 1 });
       K.event.addListener(parcel, 'rightclick', e => showAddr(e.latLng));
       K.event.addListener(parcel, 'click', e => { if (drawing) addPoint(e.latLng); });
       // 면적 (평면 근사)
       const P = G.makeProj(parcelLL[0][0], parcelLL[0][1]), m2 = Math.abs(G.area(parcelLL.map(([a, b]) => P.toXY(a, b))));
       const pr = f.properties || {};
-      const jimok = String(pr.jibun || '').split(' ').slice(1).join(' ');
+      const jimok = ((String(pr.jibun || '').trim().match(/([가-힣]+)\s*$/) || [])[1] || '').replace(/^산$/, '');
       curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok;
-      { const top = parcelLL.reduce((m, q) => q[0] > m[0] ? q : m, parcelLL[0]), jn = jimokName(jimok), forest = !!jimokHard(jimok);
-        if (forest) parcel.setOptions({ strokeColor: '#ff8a00', fillColor: '#ff8a00', fillOpacity: .12 });
-        parcelLabel = new K.CustomOverlay({ map, position: new K.LatLng(top[0], top[1]), yAnchor: 1.25, zIndex: 6,
-          content: `<div class="lenTag" style="background:${forest ? 'rgba(224,110,0,.95)' : 'rgba(18,128,60,.92)'}">${esc(curJibun)}${jn ? ' · 지목 ' + esc(jn) : ''}${forest ? ' · ⚠ 임야는 태양광 설치에 부적합' : ''}</div>` }); }
+      parcelVerdict(null, []);
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 <b>' + esc(jimokName(jimok)) + '</b>' : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
         + (pr.jiga ? `<br>공시지가 ${Number(pr.jiga).toLocaleString('ko-KR')}원/㎡ <small>(${esc(pr.gosi_year || '')}.${esc(pr.gosi_month || '')})</small>` : '');
       $('parcelBox').hidden = false;
@@ -1190,7 +1206,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       map.setCenter(new K.LatLng(lat, lng)); map.setLevel(2);
       showParcel(lat, lng, alt);
       $('findMsg').className = 'hint'; $('findMsg').onclick = null;
-      $('findMsg').textContent = '찾았습니다: ' + label + ' · 지붕 모서리를 찍어 주세요';
+      $('findMsg').textContent = '찾았습니다: ' + label;
       // 배치도 도곽 이름: 비어 있거나 전에 자동으로 넣은 값이면 고른 주소(지번)로 바꿈
       const t = $('title'); if (!t.value.trim() || t.dataset.auto === t.value) { t.value = addr || q; t.dataset.auto = t.value; }
       save();
