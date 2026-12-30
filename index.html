@@ -103,7 +103,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:44</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:51</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -165,9 +165,6 @@ h1{letter-spacing:-.01em!important}
       <div><label for="title">현장 이름</label><input id="title" placeholder="지번을 찾으면 자동으로 들어갑니다"></div>
       <div><label for="drawer">작성자</label><input id="drawer" placeholder="예: S.W.LIM"></div>
     </div>
-    <div style="display:flex;align-items:center;gap:8px;margin:2px 0 8px"><label for="minScale" style="margin:0;white-space:nowrap">도면 축척</label>
-      <select id="minScale" style="flex:1"><option value="100">1:100 부터 (건물 크게 · 사진 흐림)</option><option value="150">1:150 부터</option><option value="200" selected>1:200 부터 (사진 또렷 · 추천)</option><option value="300">1:300 부터 (사진 가장 또렷)</option></select></div>
-    <div class="hint" style="margin:-4px 0 8px">위성사진은 한 점이 약 25cm라 1:100에서는 뭉개집니다. 건물이 크면 저절로 더 큰 축척이 됩니다.</div>
     <button type="button" class="pri big" id="sendBtn" hidden style="background:#0a8a3a;border-color:#0a8a3a;margin-bottom:8px">햇살제안서로 보내기 →</button>
     <button type="button" class="pri big" id="saveBtn" disabled>배치도 저장 (PDF)</button>
     <button type="button" class="out" id="dxfBtn" disabled style="width:100%;margin-top:8px">캐드 도면 저장 (DXF)</button>
@@ -1335,14 +1332,17 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const T = 160 * 2 ** (L - 1), X0 = -75000 + x * T, Y0 = -150000 + y * T, zw = Math.max(7, Math.min(19, 20 - L));
       const merc = (lat, lng) => { const n = 256 * 2 ** zw, sn = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360 * n, (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n]; };
       const P = (X, Y) => { const ll = new K.Coords(X, Y).toLatLng(); return merc(ll.getLat(), ll.getLng()); };
-      const tl = P(X0, Y0 + T), tr = P(X0 + T, Y0 + T), bl = P(X0, Y0), br = P(X0 + T, Y0);
+      const raw = [P(X0, Y0 + T), P(X0 + T, Y0 + T), P(X0, Y0), P(X0 + T, Y0)];
+      // 캔버스 변환은 float32라 큰 좌표(약 1억 px)를 쓰면 몇 px씩 어긋남 → 첫 사진 칸 기준 작은 좌표로 바꿔 계산
+      const t0x = Math.floor(Math.min(...raw.map(q => q[0])) / 256), t0y = Math.floor(Math.min(...raw.map(q => q[1])) / 256), ox = t0x * 256, oy = t0y * 256;
+      const [tl, tr, bl, br] = raw.map(q => [q[0] - ox, q[1] - oy]);
       const ax = (tr[0] - tl[0]) / 256, ay = (tr[1] - tl[1]) / 256, bx = (bl[0] - tl[0]) / 256, by = (bl[1] - tl[1]) / 256, det = ax * by - ay * bx;
       const ia = by / det, ib = -ay / det, ic = -bx / det, id = ax / det, g = c.getContext('2d');
       g.setTransform(ia, ib, ic, id, -(ia * tl[0] + ic * tl[1]), -(ib * tl[0] + id * tl[1]));
       const xs = [tl[0], tr[0], bl[0], br[0]], ys = [tl[1], tr[1], bl[1], br[1]];
-      for (let ty = Math.floor(Math.min(...ys) / 256); ty <= Math.floor(Math.max(...ys) / 256); ty++)
-        for (let tx = Math.floor(Math.min(...xs) / 256); tx <= Math.floor(Math.max(...xs) / 256); tx++)
-          vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${zw}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256, ty * 256, 256.6, 256.6); });
+      for (let ty = t0y; ty <= t0y + Math.floor(Math.max(...ys) / 256); ty++)
+        for (let tx = t0x; tx <= t0x + Math.floor(Math.max(...xs) / 256); tx++)
+          vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${zw}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256 - ox, ty * 256 - oy, 256.6, 256.6); });
     } catch (e) {}
     return c;
   }
@@ -1908,7 +1908,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
     const [dx0, dy0, dx1, dy1] = SH.DA, dw = dx1 - dx0, dh = dy1 - dy0;
     const need = Math.max((x1 - x0) * 1.1 * 1000 / dw, (y1 - y0) * 1.1 * 1000 / dh, 1);
-    const minS = +(($('minScale') || {}).value || 100) || 100, s = SCALES.find(v => v >= Math.max(need, minS)) || Math.ceil(need / 1000) * 1000;
+    const s = SCALES.find(v => v >= need) || Math.ceil(need / 1000) * 1000;
     const gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, cx = (dx0 + dx1) / 2, cy = (dy0 + dy1) / 2, f = 1000 / s;
     const toS = ([x, y]) => [cx + (x - gx) * f, cy - (y - gy) * f];
     const toM = ([sx, sy]) => [gx + (sx - cx) / f, gy - (sy - cy) / f];
@@ -1952,7 +1952,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         for (let x = 0; x < W; x++) { let acc = 0; for (let y = -r; y <= r; y++) acc += tmp[Math.min(H - 1, Math.max(0, y)) * W + x]; for (let y = 0; y < H; y++) { bl[y * W + x] = acc / n; acc += tmp[Math.min(H - 1, y + r + 1) * W + x] - tmp[Math.max(0, y - r) * W + x]; } }
         return bl; };
       const bl = blur(blur(lum));
-      for (let i = 0, j = 0; i < W * H; i++, j += 4) { const dl = amt * (lum[i] - bl[i]); d[j] += dl; d[j + 1] += dl; d[j + 2] += dl; }
+      const sat = 1.22, con = 1.10;   // 색을 조금 진하게, 대비를 조금 세게
+      for (let i = 0, j = 0; i < W * H; i++, j += 4) {
+        const dl = amt * (lum[i] - bl[i]), L0 = lum[i];
+        for (let k = 0; k < 3; k++) { let v = L0 + (d[j + k] - L0) * sat + dl; v = (v - 128) * con + 128; d[j + k] = v; }
+      }
       g.putImageData(im, 0, 0);
     } catch (e) {}
     return (sat.hq = src);
@@ -2142,8 +2146,16 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $('saveMsg').textContent = '저장했습니다: ' + name;
   }
-  try { const v = localStorage.getItem('gsMinScale'); if (v && $('minScale').querySelector(`option[value="${v}"]`)) $('minScale').value = v; } catch (e) {}
-  $('minScale').addEventListener('change', () => { try { localStorage.setItem('gsMinScale', $('minScale').value); } catch (e) {} });
+  // ESC: 지도 위치는 그대로 두고, 잡은 땅·건물 후보·고른 지붕 선택만 풀기 (배치한 지붕은 지우지 않음)
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (drawing) { endDraw(); return; }                       // 그리던 중이면 그리기만 멈춤
+    if ($('rvBox') && !$('rvBox').hidden) { $('rvBox').hidden = true; return; }
+    clearParcel(); if (addrTip) { addrTip.setMap(null); addrTip = null; }
+    site = null; siteMode = ''; curJibun = ''; curJimok = ''; curAddr = '';
+    $('bldList').innerHTML = ''; cur = null; drawAll(); renderList();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  });
   window.__makeDxf = () => makeDxf(); window.__sheet = () => drawSheetA3();
   // 저장했던 배치도 그림을 끌어다 놓으면 다시 고칠 수 있음
   document.addEventListener('dragover', e => e.preventDefault());
