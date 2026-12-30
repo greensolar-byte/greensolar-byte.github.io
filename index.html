@@ -106,7 +106,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 15:16</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 15:28</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -693,7 +693,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   async function encode(ort, enc, rgba) { const o = await enc.run({ image: toTensor(ort, rgba) }); return o.emb || o[Object.keys(o)[0]]; }
   async function decode(ort, dec, emb, pts) {   // pts: [[x,y,label]] label 1=지붕, 0=지붕 아님
-    const P = pts.concat([[0, 0, -1]]), c = new Float32Array(P.length * 2), l = new Float32Array(P.length);
+    const P = pts.some(p => p[2] === 2) ? pts : pts.concat([[0, 0, -1]]), c = new Float32Array(P.length * 2), l = new Float32Array(P.length);
     P.forEach((p, i) => { c[2 * i] = p[0]; c[2 * i + 1] = p[1]; l[i] = p[2]; });
     const o = await dec.run({ image_embeddings: emb, point_coords: new ort.Tensor('float32', c, [1, P.length, 2]), point_labels: new ort.Tensor('float32', l, [1, P.length]),
       mask_input: new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]), has_mask_input: new ort.Tensor('float32', new Float32Array([0]), [1]),
@@ -787,16 +787,19 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
   const AZ = 19, AN = 256 * 2 ** AZ, amx = lng => (lng + 180) / 360 * AN, amy = lat => { const sn = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * AN; };
   const aix = x => x / AN * 360 - 180, aiy = y => { const n = Math.PI - 2 * Math.PI * y / AN; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
-  async function aiImage(cx, cy) {   // 클릭한 곳을 가운데로 1024×1024 브이월드 사진 → 임베딩
-    const x0 = Math.round(cx - 512), y0 = Math.round(cy - 512), cv = document.createElement('canvas'); cv.width = cv.height = 1024; const g = cv.getContext('2d');
+  // 1024×1024 브이월드 사진 → 임베딩. s = 1(19단계, 약 245m 범위) / 2(18단계, 약 490m) / 4(17단계) — 큰 공장은 넓게 봄
+  // 좌표는 모두 19단계 픽셀로 다루고, 사진 안 좌표 = (19단계 픽셀 − x0) / s
+  async function aiImage(cx, cy, s) {
+    s = s || 1; const z = 19 - Math.round(Math.log2(s)), x0 = Math.round(cx - 512 * s), y0 = Math.round(cy - 512 * s), zx = x0 / s, zy = y0 / s;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 1024; const g = cv.getContext('2d');
     g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); let bad = 0; const jobs = [];
-    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + 1023) / 256); ty++) for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + 1023) / 256); tx++)
-      jobs.push(vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${AZ}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256 - x0, ty * 256 - y0); else bad++; }));
+    for (let ty = Math.floor(zy / 256); ty <= Math.floor((zy + 1023) / 256); ty++) for (let tx = Math.floor(zx / 256); tx <= Math.floor((zx + 1023) / 256); tx++)
+      jobs.push(vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${z}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256 - zx, ty * 256 - zy); else bad++; }));
     await Promise.all(jobs); if (bad > jobs.length / 2) throw new Error('이 곳의 위성사진을 불러오지 못했습니다');
     const rgba = g.getImageData(0, 0, 1024, 1024).data, S = await aiLoad();
     aiMsg('AI가 사진을 읽는 중… (처음엔 몇 초 걸려요)'); await new Promise(r => setTimeout(r, 30));
     const emb = await SamRoof.encode(ort, S.enc, rgba);
-    return { x0, y0, emb, rgba, mpp: 156543.03 * Math.cos(aiy(cy) * Math.PI / 180) / 2 ** AZ };
+    return { x0, y0, s, emb, rgba, mpp: 156543.03 * Math.cos(aiy(cy) * Math.PI / 180) / 2 ** z };
   }
   let landPend = null;
   async function aiClick(ll, force) {
@@ -813,24 +816,47 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       }
       const bsAll = (add || sub) ? [] : await aiBldNear(ll), bHere = bsAll.some(b => inPoly(b.ll, LAT, LNG));
       if (!VWORLD_KEY) throw new Error('브이월드 키가 없습니다');
-      const cx = amx(ll.getLng()), cy = amy(ll.getLat());
+      const cx = amx(LNG), cy = amy(LAT), mpp19 = 156543.03 * Math.cos(LAT * Math.PI / 180) / 2 ** 19;
       aiMsg(aiSess ? 'AI 준비 중…' : 'AI 불러오는 중… (처음 한 번, 40MB 정도)');
-      const inside = im => im && cx - im.x0 > 96 && cx - im.x0 < 928 && cy - im.y0 > 96 && cy - im.y0 < 928;
-      if (!inside(aiImg) && !((add || sub) && aiLast && aiLast.img === aiImg && aiImg && cx - aiImg.x0 > 2 && cx - aiImg.x0 < 1022 && cy - aiImg.y0 > 2 && cy - aiImg.y0 < 1022)) aiImg = await aiImage(cx, cy);
-      const im = aiImg, pts = (add || sub) && aiLast.img === im ? aiLast.pts.concat([[cx - im.x0, cy - im.y0, sub ? 0 : 1]]) : [[cx - im.x0, cy - im.y0, 1]];
+      // 누른 곳에 국가 건물 자료가 있으면: 그 건물 둘레를 상자로 알려 주고(넉넉히), 건물이 크면 사진을 넓게 봄
+      const bd = !(add || sub) ? bsAll.filter(b => inPoly(b.ll, LAT, LNG)).sort((a, b) => b.gis - a.gis)[0] : null;
+      let box = null, s = 1, fc = [cx, cy];
+      if (bd) {
+        const X = bd.ll.map(q => amx(q[1])), Y = bd.ll.map(q => amy(q[0])), bx0 = Math.min(...X), bx1 = Math.max(...X), by0 = Math.min(...Y), by1 = Math.max(...Y);
+        const pad = Math.max(6 / mpp19, 0.08 * Math.max(bx1 - bx0, by1 - by0)); box = [bx0 - pad, by0 - pad, bx1 + pad, by1 + pad];
+        const need = Math.max(box[2] - box[0], box[3] - box[1]) + 80; s = need > 2048 ? 4 : need > 1024 ? 2 : 1; fc = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+      }
+      const has = (im, x, y, m) => im && im.s === s && x - im.x0 > m * s && x - im.x0 < (1024 - m) * s && y - im.y0 > m * s && y - im.y0 < (1024 - m) * s;
+      if (add || sub) { if (!(aiLast && aiLast.img && has(Object.assign({}, aiLast.img, { s: aiLast.img.s }), cx, cy, 2))) throw new Error('앞에서 딴 지붕과 너무 멀리 떨어진 곳입니다'); aiImg = aiLast.img; s = aiImg.s; }
+      else if (!(box ? has(aiImg, box[0], box[1], 8) && has(aiImg, box[2], box[3], 8) : has(aiImg, cx, cy, 96))) aiImg = await aiImage(fc[0], fc[1], s);
+      const im = aiImg, toI = (x, y) => [(x - im.x0) / im.s, (y - im.y0) / im.s];
+      const pts = (add || sub) ? aiLast.pts.concat([[...toI(cx, cy), sub ? 0 : 1]]) : [[...toI(cx, cy), 1]].concat(box ? [[...toI(box[0], box[1]), 2], [...toI(box[2], box[3]), 3]] : []);
       aiMsg('지붕 모양 따는 중…');
       let { mask } = await SamRoof.decode(ort, aiSess.dec, im.emb, pts);
       const p0 = pts.find(q => q[2] === 1); let res = SamRoof.toPoly(mask, p0[0], p0[1], im.mpp);
-      // 사진 끝에 닿으면 (아주 큰 건물) 지붕 가운데로 사진을 다시 잡아 한 번 더
-      if (res && (bHere || force === 'roof') && res.poly.some(q => q[0] < 3 || q[1] < 3 || q[0] > 1021 || q[1] > 1021) && !(add || sub)) {
-        const mxp = res.poly.reduce((a, q) => a + q[0], 0) / res.poly.length + im.x0, myp = res.poly.reduce((a, q) => a + q[1], 0) / res.poly.length + im.y0;
-        aiImg = await aiImage(mxp, myp); const im2 = aiImg, q = [[cx - im2.x0, cy - im2.y0, 1]]; aiMsg('지붕 모양 따는 중…');
+      // 국가 건물 자료가 있을 때: 상자로 딴 것 / 점만으로 딴 것 / 국가 윤곽 중에서 대장 면적에 맞는 것을 고름
+      let useData = false;
+      if (box && bd && !(add || sub)) {
+        const reg = bd.arch > 0 ? bd.arch : bd.gis, boxA = (box[2] - box[0]) * (box[3] - box[1]) * mpp19 * mpp19;
+        const m2 = (await SamRoof.decode(ort, aiSess.dec, im.emb, [pts[0]])).mask, r2 = SamRoof.toPoly(m2, p0[0], p0[1], im.mpp);
+        const ok = r => r && r.area > reg * 0.7 && r.area < reg * 2 && r.area < boxA * 0.8 && r.fill > 0.75;   // 상자를 꽉 채우면 마당까지 잡은 것
+        const sc = r => Math.abs(Math.log(r.area / reg));
+        const cands = [[res, mask, 'box'], [r2, m2, 'pt']].filter(c => ok(c[0])).sort((a, b) => sc(a[0]) - sc(b[0]));
+        if (cands.length) { res = cands[0][0]; mask = cands[0][1]; if (cands[0][2] === 'pt') pts.length = 1; }
+        else useData = true;   // AI가 못 맞추면 (지붕에 이미 패널이 깔려 있는 경우 등) 국가 자료 윤곽을 씀
+      }
+      // 사진 끝에 닿으면 (아주 큰 건물) 더 넓게 보고 한 번 더
+      if (res && !useData && (bHere || force === 'roof') && im.s < 4 && res.poly.some(q => q[0] < 3 || q[1] < 3 || q[0] > 1021 || q[1] > 1021) && !(add || sub)) {
+        const mxp = res.poly.reduce((a, q) => a + q[0], 0) / res.poly.length * im.s + im.x0, myp = res.poly.reduce((a, q) => a + q[1], 0) / res.poly.length * im.s + im.y0;
+        aiImg = await aiImage(mxp, myp, im.s * 2); const im2 = aiImg, T2 = (x, y) => [(x - im2.x0) / im2.s, (y - im2.y0) / im2.s];
+        const q = [[...T2(cx, cy), 1]].concat(box ? [[...T2(box[0], box[1]), 2], [...T2(box[2], box[3]), 3]] : []); aiMsg('지붕 모양 따는 중…');
         mask = (await SamRoof.decode(ort, aiSess.dec, im2.emb, q)).mask; res = SamRoof.toPoly(mask, q[0][0], q[0][1], im2.mpp); pts.length = 0; pts.push(...q);
       }
+      if (useData) { const reg = bd.arch > 0 ? bd.arch : bd.gis; res = { poly: bd.ll.map(q => toI(amx(q[1]), amy(q[0]))), kind: 'data', fill: 1, area: bd.gis || reg }; }
       if (!res) throw new Error('여기서는 지붕을 찾지 못했습니다. 지붕 가운데를 눌러 보세요');
       if (res.area < 15) throw new Error('너무 작은 곳이 잡혔습니다. 지붕 가운데를 눌러 보세요');
       if (res.area > 60000) throw new Error('너무 넓게 잡혔습니다. 지붕 가운데를 눌러 보세요');
-      const I = aiImg, nll = res.poly.map(([x, y]) => [aiy(y + I.y0), aix(x + I.x0)]);
+      const I = aiImg, nll = res.poly.map(([x, y]) => [aiy(y * I.s + I.y0), aix(x * I.s + I.x0)]);
       // 지붕인지 땅인지 가르기: ① 국가 건물 자료가 있으면 지붕 ② 없으면 AI가 딴 모양·색으로 판단
       let cmp = (add || sub) && aiLast && aiLast.roof && aiLast.roof.ai ? Object.assign({}, aiLast.roof.ai) : null, asLand = false;
       if (!(add || sub)) {
@@ -853,7 +879,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         aiMsg('✓ 땅으로 보여 토지 형식으로 배치했습니다 · 건물 지붕이면 같은 곳을 한 번 더 누르세요'); setTimeout(() => { if (!aiBusy) aiMsg(''); }, 4500);
         return;
       }
-      if (cmp) { cmp.ai = res.area; if (cmp.reg) cmp.pct = Math.round((res.area / cmp.reg - 1) * 100); }
+      if (cmp) { cmp.ai = res.area; if (cmp.reg) cmp.pct = Math.round((res.area / cmp.reg - 1) * 100); if (useData) cmp.data = true; }
       if ((add || sub) && aiLast && roofs.includes(aiLast.roof)) { aiLast.roof.ll = nll; aiLast.roof.ai = cmp; aiLast.pts = pts; cur = aiLast.roof.id; drawAll(); renderList(); save(); }
       else {
         const src = 'ai:' + Date.now(); addRoof({ ll: nll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '', src, fit: null, ai: cmp });
@@ -1932,7 +1958,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       ${offN ? `<div class="hint">손으로 뺀 모듈 ${offN}장 <button type="button" class="del" data-act="reset">다시 넣기</button></div>` : ''}
       <details class="more"${openMore.has(r.id) ? ' open' : ''} data-more><summary>세부 조정</summary>
         <div class="hint">${ginsengNote(R)}${startNote(R)}${R.shaded ? ' · 앞 건물 그림자 반영' : ''}</div>
-        ${r.ai ? (r.ai.none ? `<div class="hint" style="color:#b56a00;font-weight:700">⚠ 브이월드 건축물 자료에 없는 건물입니다 (AI 지붕 ${Math.round(r.ai.ai).toLocaleString('ko-KR')}㎡) · 건축물대장 확인 필요</div>`
+        ${r.ai && r.ai.data ? `<div class="hint" style="color:#b56a00;font-weight:700">⚠ AI가 지붕을 못 맞춰 브이월드 건물 윤곽(${r.ai.kind} ${Math.round(r.ai.reg).toLocaleString('ko-KR')}㎡)으로 배치했습니다 · 지붕에 이미 패널이 깔려 있거나 사진이 흐릴 수 있어요</div>` : ''}
+        ${r.ai && !r.ai.data ? (r.ai.none ? `<div class="hint" style="color:#b56a00;font-weight:700">⚠ 브이월드 건축물 자료에 없는 건물입니다 (AI 지붕 ${Math.round(r.ai.ai).toLocaleString('ko-KR')}㎡) · 건축물대장 확인 필요</div>`
           : `<div class="hint" style="color:${Math.abs(r.ai.pct) >= 20 ? '#b56a00' : '#12803c'};font-weight:700">${Math.abs(r.ai.pct) >= 20 ? '⚠' : '✓'} 브이월드 ${r.ai.kind} ${Math.round(r.ai.reg).toLocaleString('ko-KR')}㎡와 ${Math.abs(r.ai.pct)}% 상이합니다 (AI 지붕 ${Math.round(r.ai.ai).toLocaleString('ko-KR')}㎡${r.ai.pct > 0 ? ', 더 넓음' : r.ai.pct < 0 ? ', 더 좁음' : ''})${r.ai.pct >= 20 ? ' · 증축 여부 확인' : ''}</div>`) : ''}
         ${r.fit ? `<div class="hint">테두리 ${Math.round(r.fit.from).toLocaleString('ko-KR')}㎡ → ${Math.round(r.fit.to).toLocaleString('ko-KR')}㎡로 줄임${r.fit.arch ? ` (대장 ${Math.round(r.fit.arch).toLocaleString('ko-KR')}㎡` + (r.fit.cut ? `에서 ${Math.round(r.fit.cut * 100)}% 더)` : ')') : r.fit.cut ? ` (${Math.round(r.fit.cut * 100)}%)` : ''}</div>` : ''}
         ${G.splitL(r.ll.map(([a, b]) => ensureProj().toXY(a, b))) ? `<label class="hint" style="display:flex;align-items:center;gap:6px;font-weight:400"><input type="checkbox" data-lsplit ${r.lsplit !== false ? 'checked' : ''} style="width:18px;height:18px;min-height:0"> ㄱ자로 보고 날개마다 용마루 따로</label>` : ''}
