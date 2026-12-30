@@ -103,7 +103,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:51</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:58</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -733,7 +733,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
 
   // 찾은 지번의 땅(필지): 표시 핀 + 브이월드 연속지적도에서 그 필지 테두리를 받아 빨간 선으로 표시
   let siteMarker = null, parcel = null, parcelLabel = null, parcelLL = null;
-  function clearParcel() { if (typeof clearNear === 'function') clearNear(); if (typeof restrictShapes !== 'undefined') { restrictShapes.forEach(o => o.setMap(null)); restrictShapes = []; } if ($('mapLegend')) $('mapLegend').hidden = true; [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
+  function clearParcel() { if (typeof clearNear === 'function') clearNear(); if (typeof restrictShapes !== 'undefined') { restrictShapes.forEach(o => o.setMap(null)); restrictShapes = []; } if ($('mapLegend')) $('mapLegend').hidden = true; [siteMarker, parcel, parcelLabel].forEach(o => o && o.setMap(null)); if (typeof bldShapes !== 'undefined') { bldShapes.forEach(o => o.setMap(null)); bldShapes = []; blds = []; bldGen++; } siteMarker = parcel = parcelLabel = null; parcelLL = null; $('parcelBox').hidden = true; }
   function jsonp(url) {
     return new Promise((ok, no) => {
       const cb = '__vw' + Date.now() + Math.floor(Math.random() * 1e4), s = document.createElement('script');
@@ -1246,7 +1246,38 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     } catch (e) { setCad(true); }
   }
   // 그 땅 위의 건물: 브이월드 건물정보(건축물대장 건축면적·연면적 + 건물 윤곽)
-  let bldShapes = [], blds = [];
+  let bldShapes = [], blds = [], bldGen = 0;
+  // ---------- 건물 윤곽 자동 맞춤 ----------
+  // 국가 건물 자료 윤곽은 곳에 따라 사진과 몇 m씩 어긋나 있음 → 브이월드 사진의 지붕 경계선(밝기 변화)에 가장 잘 겹치는 위치로 옮김
+  async function alignBlds(list) {
+    if (!list.length || !VWORLD_KEY) return null;
+    const z = 19, N = 256 * 2 ** z, mx = lng => (lng + 180) / 360 * N, my = lat => { const sn = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * N; };
+    const ix = x => x / N * 360 - 180, iy = y => { const n = Math.PI - 2 * Math.PI * y / N; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+    const all = list.flatMap(b => b.ll), lat0 = all.reduce((a, q) => a + q[0], 0) / all.length, mpp = 156543.03 * Math.cos(lat0 * Math.PI / 180) / 2 ** z, R = Math.round(18 / mpp);   // ±18m까지 찾음
+    const X = all.map(q => mx(q[1])), Y = all.map(q => my(q[0])), tx0 = Math.floor((Math.min(...X) - R - 8) / 256), tx1 = Math.floor((Math.max(...X) + R + 8) / 256), ty0 = Math.floor((Math.min(...Y) - R - 8) / 256), ty1 = Math.floor((Math.max(...Y) + R + 8) / 256);
+    if ((tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64) return null;
+    const W = (tx1 - tx0 + 1) * 256, H = (ty1 - ty0 + 1) * 256, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+    let bad = 0; const jobs = [];
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) jobs.push(vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${z}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, (tx - tx0) * 256, (ty - ty0) * 256); else bad++; }));
+    await Promise.all(jobs); if (bad > jobs.length / 3) return null;
+    let px; try { px = g.getImageData(0, 0, W, H).data; } catch (e) { return null; }
+    const L = new Float32Array(W * H); for (let i = 0, j = 0; i < W * H; i++, j += 4) L[i] = 0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2];
+    const Gm = new Float32Array(W * H);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) { const i = y * W + x;
+      const gx = L[i - W + 1] + 2 * L[i + 1] + L[i + W + 1] - L[i - W - 1] - 2 * L[i - 1] - L[i + W - 1], gy = L[i + W - 1] + 2 * L[i + W] + L[i + W + 1] - L[i - W - 1] - 2 * L[i - W] - L[i - W + 1];
+      Gm[i] = Math.min(255, Math.hypot(gx, gy) / 4); }
+    const ox = tx0 * 256, oy = ty0 * 256;
+    // 건물마다 테두리 위 점들 (0.5m 간격)
+    const pts = list.map(b => { const P = b.ll.map(q => [mx(q[1]) - ox, my(q[0]) - oy]), out = [];
+      for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]), n = Math.max(1, Math.round(len * mpp / 0.5)); for (let k = 0; k < n; k++) out.push([a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n]); }
+      return out; });
+    const score = (S, dx, dy) => { let t = 0, n = 0; for (const [x, y] of S) { const xi = Math.round(x + dx), yi = Math.round(y + dy); if (xi < 1 || yi < 1 || xi >= W - 1 || yi >= H - 1) continue; t += Gm[yi * W + xi]; n++; } return n ? t / n : 0; };
+    const flat = pts.flat(), best = (S, cx, cy, r, st) => { let b = [cx, cy, score(S, cx, cy)]; for (let dy = cy - r; dy <= cy + r; dy += st) for (let dx = cx - r; dx <= cx + r; dx += st) { const v = score(S, dx, dy); if (v > b[2]) b = [dx, dy, v]; } return b; };
+    const s0 = score(flat, 0, 0); let b = best(flat, 0, 0, R, 3); b = best(flat, b[0], b[1], 3, 1);
+    const gx = b[2] > s0 * 1.15 ? b[0] : 0, gy = b[2] > s0 * 1.15 ? b[1] : 0;   // 확실히 나아질 때만 전체를 옮김
+    const moved = list.map(() => ({ dx: gx, dy: gy }));   // 건물마다 따로 옮기면 옆 건물·그림자에 붙는 일이 많아 전체를 같이 옮김
+    return { moved, mpp, apply: (it, m) => it.ll.map(q => [iy(my(q[0]) + m.dy), ix(mx(q[1]) + m.dx)]), gm: Math.hypot(gx, gy) * mpp };
+  }
   function inPoly(R, x, y) { let c = false; for (let i = 0, j = R.length - 1; i < R.length; j = i++) { const [xi, yi] = R[i], [xj, yj] = R[j]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi)) c = !c; } return c; }
   async function loadBuildings(ring) {
     bldShapes.forEach(o => o.setMap(null)); bldShapes = []; blds = []; $('bldList').innerHTML = '<div class="hint">건물 정보를 찾는 중…</div>';
@@ -1279,8 +1310,16 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); });
         K.event.addListener(pg, 'rightclick', e => showAddr(e.latLng));
         const tag = new K.CustomOverlay({ map, position: new K.LatLng(b.ll.reduce((a, c) => a + c[0], 0) / b.ll.length, b.ll.reduce((a, c) => a + c[1], 0) / b.ll.length), content: `<div class="lenTag" style="background:rgba(0,120,160,.85)">건물 ${i + 1}</div>`, zIndex: 3 });
-        b.tag = tag; bldShapes.push(pg, tag);
+        b.tag = tag; b.pg = pg; bldShapes.push(pg, tag);
       });
+      const gen = bldGen;
+      alignBlds(blds).then(A => {
+        if (!A || gen !== bldGen) return;
+        blds.forEach((b, i) => { const m = A.moved[i]; if (!m.dx && !m.dy) return; const used = roofs.some(r => r.src === srcKey('b', b.ll)); if (used) return;
+          b.ll = A.apply(b, m); b.pg.setPath(b.ll.map(([a, c]) => new K.LatLng(a, c))); b.tag.setPosition(new K.LatLng(b.ll.reduce((a, c) => a + c[0], 0) / b.ll.length, b.ll.reduce((a, c) => a + c[1], 0) / b.ll.length)); b.aligned = Math.hypot(m.dx, m.dy) * A.mpp; });
+        const n = blds.filter(b => b.aligned > 0.4).length;
+        if (n) { const h = document.createElement('div'); h.className = 'hint'; h.style.color = '#0a7a3a'; h.textContent = `✓ 건물 윤곽 ${n}개를 위성사진에 맞춰 옮겼습니다 (국가 자료가 약 ${Math.round(A.gm * 10) / 10}m 어긋나 있었음)`; $('bldList').prepend(h); }
+      }).catch(() => {});
       $('bldList').innerHTML = blds.length ? '<div class="hint" style="margin-top:6px;color:var(--ink);font-weight:700">이 땅의 건물</div>' + blds.map((b, i) => `<div class="bld"><span><b>건물 ${i + 1}</b>${b.name ? ' · ' + esc(b.name) : ''}${b.flr ? ' · ' + b.flr + '층' : ''}${b.cross ? ' <small style="color:#b25b00">· 옆 지번까지 걸친 건물</small>' : ''}<br>${b.arch ? `건축면적 ${Math.round(b.arch).toLocaleString('ko-KR')}㎡ (${Math.round(b.arch / 3.3058).toLocaleString('ko-KR')}평) <small>대장</small>` : `윤곽 면적 약 ${Math.round(b.gis).toLocaleString('ko-KR')}㎡ (${Math.round(b.gis / 3.3058).toLocaleString('ko-KR')}평) <small>대장 정보 없음</small>`}${b.tot ? `<br><small>연면적 ${Math.round(b.tot).toLocaleString('ko-KR')}㎡</small>` : ''}</span><button type="button" class="out" data-bld="${i}">지붕으로</button></div>`).join('')
         
         : '<div class="hint" style="color:var(--ink)">국가 건물 자료(브이월드)에 이 땅의 건물 윤곽이 아직 없습니다. 새로 지은 건물은 자료에 늦게 올라옵니다.<br><button type="button" class="out" id="bldDrawNow" style="margin-top:6px">+ 지붕 직접 그리기</button> <small>위성사진에서 지붕 모서리를 차례로 찍으면 됩니다</small></div>';
