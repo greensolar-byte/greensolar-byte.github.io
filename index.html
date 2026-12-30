@@ -103,7 +103,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 12:01</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:44</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -117,6 +117,7 @@ h1{letter-spacing:-.01em!important}
       <button type="button" class="pri" id="doneBtn" hidden>그리기 완료</button>
       <button type="button" id="cancelBtn" hidden>취소</button>
       <span class="tip" data-tip="파란 길을 누르면 그 자리 로드뷰가 열려요 !"><button type="button" id="rvBtn" disabled>🚶 로드뷰</button></span>
+      <span class="tip" data-tip="건물 테두리(국가 자료)와 같은 기관의 사진이라 테두리가 사진에 딱 맞아요"><button type="button" id="photoBtn">사진: 브이월드</button></span>
       <button type="button" id="typeBtn">지명 표시</button>
       <button type="button" id="cadBtn">지적도 표시</button>
     </div>
@@ -709,6 +710,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     K = kakao.maps;
     map = new K.Map($('map'), { center: new K.LatLng(36.5, 127.8), level: 12, mapTypeId: K.MapTypeId.SKYVIEW, disableDoubleClickZoom: true });
     geocoder = new K.services.Geocoder(); places = new K.services.Places();
+    try { applyPhoto(); } catch (e) {}
     $('mapMsg').hidden = true; $('drawBtn').disabled = false; $('exclBtn').disabled = false; $('findBtn').disabled = false;
     // 햇살제안서에서 현장 주소를 넘겨 열었으면 바로 찾기
     setTimeout(() => { const q = new URLSearchParams(location.search).get('q'); if (q && $('addr')) { $('addr').value = q; $('findForm').requestSubmit(); } }, 600);
@@ -1322,7 +1324,37 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const pb = $('parcelRoof'); if (pb) { const on = parcelLL && roofs.some(r => r.src === srcKey('p', parcelLL)); pb.textContent = on ? '토지 배치 빼기' : '토지에 배치하기'; pb.classList.toggle('onSrc', !!on); }
   }
 
-  $('typeBtn').addEventListener('click', () => { hybrid = !hybrid; if (map) map.setMapTypeId(hybrid ? K.MapTypeId.HYBRID : K.MapTypeId.SKYVIEW); $('typeBtn').textContent = hybrid ? '지명 숨기기' : '지명 표시'; });
+  // ---------- 위성사진 바꾸기: 브이월드 사진을 카카오 지도 칸(타일)에 맞춰 다시 그려 깔기 ----------
+  // 카카오 칸 (x, y, 레벨 L): 왼쪽 아래 = WCONGNAMUL(-75000 + x·T, -150000 + y·T), T = 160·2^(L-1)
+  let vwPhoto = true, vwReady = false;
+  try { vwPhoto = localStorage.getItem('gsPhoto') !== 'kakao'; } catch (e) {}
+  const vwImg = {}, vwLoad = u => vwImg[u] || (vwImg[u] = new Promise(ok => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ok(null); i.src = u; }));
+  function vwTile(x, y, L) {
+    const c = document.createElement('canvas'); c.width = c.height = 256;
+    try {
+      const T = 160 * 2 ** (L - 1), X0 = -75000 + x * T, Y0 = -150000 + y * T, zw = Math.max(7, Math.min(19, 20 - L));
+      const merc = (lat, lng) => { const n = 256 * 2 ** zw, sn = Math.sin(lat * Math.PI / 180); return [(lng + 180) / 360 * n, (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * n]; };
+      const P = (X, Y) => { const ll = new K.Coords(X, Y).toLatLng(); return merc(ll.getLat(), ll.getLng()); };
+      const tl = P(X0, Y0 + T), tr = P(X0 + T, Y0 + T), bl = P(X0, Y0), br = P(X0 + T, Y0);
+      const ax = (tr[0] - tl[0]) / 256, ay = (tr[1] - tl[1]) / 256, bx = (bl[0] - tl[0]) / 256, by = (bl[1] - tl[1]) / 256, det = ax * by - ay * bx;
+      const ia = by / det, ib = -ay / det, ic = -bx / det, id = ax / det, g = c.getContext('2d');
+      g.setTransform(ia, ib, ic, id, -(ia * tl[0] + ic * tl[1]), -(ib * tl[0] + id * tl[1]));
+      const xs = [tl[0], tr[0], bl[0], br[0]], ys = [tl[1], tr[1], bl[1], br[1]];
+      for (let ty = Math.floor(Math.min(...ys) / 256); ty <= Math.floor(Math.max(...ys) / 256); ty++)
+        for (let tx = Math.floor(Math.min(...xs) / 256); tx <= Math.floor(Math.max(...xs) / 256); tx++)
+          vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${zw}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256, ty * 256, 256.6, 256.6); });
+    } catch (e) {}
+    return c;
+  }
+  function applyPhoto() {
+    if (!map) return;
+    if (!vwReady) { K.Tileset.add('GSVW', new K.Tileset({ width: 256, height: 256, getTile: vwTile })); vwReady = true; }
+    map.removeOverlayMapTypeId(K.MapTypeId.GSVW); try { map.removeOverlayMapTypeId(K.MapTypeId.OVERLAY); } catch (e) {}
+    if (vwPhoto) { map.addOverlayMapTypeId(K.MapTypeId.GSVW); if (hybrid) map.addOverlayMapTypeId(K.MapTypeId.OVERLAY); } if (typeof rvOn !== 'undefined' && rvOn) { map.removeOverlayMapTypeId(K.MapTypeId.ROADVIEW); map.addOverlayMapTypeId(K.MapTypeId.ROADVIEW); }
+    $('photoBtn').textContent = vwPhoto ? '사진: 브이월드' : '사진: 카카오';
+  }
+  $('photoBtn').addEventListener('click', () => { vwPhoto = !vwPhoto; try { localStorage.setItem('gsPhoto', vwPhoto ? 'vw' : 'kakao'); } catch (e) {} applyPhoto(); });
+  $('typeBtn').addEventListener('click', () => { hybrid = !hybrid; if (map) map.setMapTypeId(hybrid ? K.MapTypeId.HYBRID : K.MapTypeId.SKYVIEW); applyPhoto(); $('typeBtn').textContent = hybrid ? '지명 숨기기' : '지명 표시'; });
 
   // ---------- 주소 찾기 ----------
   $('findForm').addEventListener('submit', e => {
