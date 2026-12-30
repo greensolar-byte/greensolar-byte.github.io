@@ -106,7 +106,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 15:49</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 16:02</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -805,6 +805,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   // 찾은 땅 안 (건물 점선이 아닌 곳)을 누르면 토지 형식으로 배치
   let landBusy = false;
   async function landClick(ll) {
+    if (Date.now() - lastPick < 400) return;
     const lat = ll.getLat(), lng = ll.getLng();
     if (!parcelLL || !inPoly(parcelLL, lat, lng)) {
       // 찾은 땅 밖을 누르면: 그 자리 땅을 바로 찾아서 → 건물 점선 위면 지붕, 아니면 토지 형식으로 배치
@@ -822,7 +823,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     }
     // 건물 자리면 (점선을 정확히 못 눌렀거나 점선이 늦게 떴어도) 그 건물 지붕으로
     const hb = blds.find(x => inPoly(x.ll, lat, lng));
-    if (hb) { useBld(hb); aiMsg('✓ 건물 지붕에 배치했습니다'); setTimeout(() => aiMsg(''), 3000); return; }
+    if (hb) { const added = useBld(hb); aiMsg(added ? '✓ 건물 지붕에 배치했습니다' : '이미 배치한 지붕을 골랐습니다'); setTimeout(() => aiMsg(''), 3000); return; }
     if (blds.length === 0 && $('bldList') && /찾는 중/.test($('bldList').textContent)) { aiMsg('건물 정보를 불러오는 중입니다 · 잠시 뒤 다시 눌러 주세요'); setTimeout(() => aiMsg(''), 2500); return; }
     const key = srcKey('p', parcelLL), lr = roofs.find(r => r.src === key);
     if (!lr && /^(도|천|구|철|제|유|수)$/.test(String(curJimok || '').trim())) { aiMsg(`지목이 ${jimokName(curJimok)}이라 토지 배치를 하지 않았습니다 · 필요하면 [토지에 배치하기]를 누르세요`); setTimeout(() => aiMsg(''), 3500); return; }
@@ -1545,9 +1546,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         blds.push({ ll, gis, arch: +pr.archarea || 0, tot: +pr.totalarea || 0, name: [pr.bld_nm, pr.dong_nm].filter(Boolean).join(' '), flr: +pr.grnd_flr || 0, cross });
       }
       blds.sort((a, b) => b.gis - a.gis);
+      // 같은 자리에 건축선이 두 번 들어 있는 경우(대장 정보만 다른 중복) 하나로 합침: 대장 면적이 있는 쪽을 남김
+      { const keep = [];
+        for (const b of blds) {
+          const c = b.ll.reduce((a, q) => [a[0] + q[0] / b.ll.length, a[1] + q[1] / b.ll.length], [0, 0]);
+          const d = keep.find(k => Math.abs(k.gis - b.gis) < Math.max(k.gis, b.gis) * 0.15 && inPoly(k.ll, c[0], c[1]));
+          if (d) { if (!d.arch && b.arch) { d.arch = b.arch; d.tot = b.tot || d.tot; d.name = d.name || b.name; d.flr = d.flr || b.flr; } continue; }
+          keep.push(b);
+        }
+        blds = keep; }
       blds.forEach(b => {
         const pg = new K.Polygon({ map, path: b.ll.map(([a, c]) => new K.LatLng(a, c)), strokeWeight: 2, strokeColor: '#33e1ff', strokeOpacity: 1, strokeStyle: 'shortdash', fillColor: '#33e1ff', fillOpacity: 0.06, zIndex: 2 });
-        K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); else if (rvOn) openRv(e.latLng); else useBld(b); });
+        K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); else if (rvOn) openRv(e.latLng); else { const added = useBld(b); aiMsg(added ? '✓ 건물 지붕에 배치했습니다' : '이미 배치한 지붕을 골랐습니다'); setTimeout(() => aiMsg(''), 3000); } });
         b.pg = pg; bldShapes.push(pg);
       });
       const sumA = blds.reduce((a, b) => a + (b.arch || b.gis), 0);
@@ -1558,10 +1568,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     } catch (e) { $('bldList').innerHTML = '<div class="hint">건물 정보를 불러오지 못했습니다.</div>'; }
   }
   // 건물 윤곽(브이월드 건축선)을 누르면 그 선을 지붕 테두리로 써서 배치 (선에서 0.5m 안쪽부터). 다시 누르면 빼기
+  // 같은 클릭이 점선·땅·지도에 한꺼번에 들어와도 한 번만 처리 (두 번 처리되면 넣었다 바로 빠지거나 두 개가 생겼음)
+  let lastPick = 0;
   function useBld(it) {
-    const key = srcKey('b', it.ll), had = roofs.some(r => r.src === key);
+    lastPick = Date.now();
+    // 이미 이 건물(또는 같은 자리 겹친 건축선)에 배치가 있으면 새로 만들지 않고 그 배치를 고름
+    const c = it.ll.reduce((a, q) => [a[0] + q[0] / it.ll.length, a[1] + q[1] / it.ll.length], [0, 0]);
+    const ex = roofs.find(r => !r.land && (r.src === srcKey('b', it.ll) || inPoly(r.ll, c[0], c[1])));
+    if (ex) { cur = ex.id; drawAll(); renderList(); return false; }
+    const key = srcKey('b', it.ll);
     toggleSrc(key, it.ll.map(p => p.slice()), null);
-    if (!had) { const r = roofs.find(x => x.src === key); if (r) { r.bc = { gis: it.gis, arch: it.arch }; cur = r.id; renderList(); save(); } }
+    const r = roofs.find(x => x.src === key); if (r) { r.bc = { gis: it.gis, arch: it.arch }; cur = r.id; renderList(); save(); }
+    return true;
   }
   $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; toggleSrc(srcKey('p', parcelLL), parcelLL.slice(), null, true); });
   // 같은 버튼을 다시 누르면 그 버튼으로 올린 배치를 없앰
