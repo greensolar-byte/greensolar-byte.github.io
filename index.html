@@ -98,16 +98,20 @@ h1{letter-spacing:-.01em!important}
 #rvBar span{color:#fff;font-size:13px;font-weight:700}
 #rvBar button{pointer-events:auto;min-height:30px;padding:3px 10px;border-radius:8px;border:0;background:#fff;color:#111;font-weight:700;cursor:pointer}
 #rvBtn.on{background:#1a73e8;color:#fff;border-color:#1a73e8}
+
+#aiBtn.on{background:#7c3aed;color:#fff;border-color:#7c3aed}
+#aiBusy{position:absolute;left:50%;top:64px;transform:translateX(-50%);z-index:7;background:rgba(30,20,60,.9);color:#fff;font-weight:700;font-size:14px;padding:8px 14px;border-radius:10px;pointer-events:none}
 </style>
 </head>
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 13:58</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 14:12</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
     <div id="map"></div>
+    <div id="aiBusy" hidden></div>
     <div id="rvBox" hidden><div id="rvView"></div><div id="rvBar"><span id="rvMsg">로드뷰</span><button type="button" id="rvClose">닫기 ✕</button></div></div>
     <div id="mapMsg">지도를 불러오는 중…</div>
     <div class="tools">
@@ -116,6 +120,7 @@ h1{letter-spacing:-.01em!important}
       <button type="button" id="undoBtn" hidden>점 하나 취소</button>
       <button type="button" class="pri" id="doneBtn" hidden>그리기 완료</button>
       <button type="button" id="cancelBtn" hidden>취소</button>
+      <span class="tip" data-tip="지붕을 한 번 누르면 AI가 사진에서 지붕 모양을 따요 · Shift+클릭 더하기 · Ctrl+클릭 빼기"><button type="button" id="aiBtn" disabled>🤖 AI로 지붕 따기</button></span>
       <span class="tip" data-tip="파란 길을 누르면 그 자리 로드뷰가 열려요 !"><button type="button" id="rvBtn" disabled>🚶 로드뷰</button></span>
       <span class="tip" data-tip="건물 테두리(국가 자료)와 같은 기관의 사진이라 테두리가 사진에 딱 맞아요"><button type="button" id="photoBtn">사진: 브이월드</button></span>
       <button type="button" id="typeBtn">지명 표시</button>
@@ -678,6 +683,132 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       addrTip = new K.CustomOverlay({ map, position: ll, content: el, yAnchor: 1.15, zIndex: 20 });
     });
   }
+  // ---------- AI로 지붕 따기 (MobileSAM · 브라우저 안에서 계산, 서버 없음) ----------
+  // 같은 폴더의 ai/ 에 ort.wasm.min.js, ort-wasm-simd-threaded.(wasm|mjs), sam_enc_1.bin, sam_enc_2.bin, sam_dec.onnx 가 있어야 함
+  // MobileSAM 지붕 따기: 1024×1024 사진(RGBA) → 임베딩 → 클릭 점 → 마스크 → 지붕 다각형(픽셀 좌표)
+(function (root) {
+  const MEAN = [123.675, 116.28, 103.53], STD = [58.395, 57.12, 57.375];
+  function toTensor(ort, rgba) {
+    const n = 1024 * 1024, f = new Float32Array(3 * n);
+    for (let i = 0, j = 0; i < n; i++, j += 4) { f[i] = (rgba[j] - MEAN[0]) / STD[0]; f[n + i] = (rgba[j + 1] - MEAN[1]) / STD[1]; f[2 * n + i] = (rgba[j + 2] - MEAN[2]) / STD[2]; }
+    return new ort.Tensor('float32', f, [1, 3, 1024, 1024]);
+  }
+  async function encode(ort, enc, rgba) { const o = await enc.run({ image: toTensor(ort, rgba) }); return o.emb || o[Object.keys(o)[0]]; }
+  async function decode(ort, dec, emb, pts) {   // pts: [[x,y,label]] label 1=지붕, 0=지붕 아님
+    const P = pts.concat([[0, 0, -1]]), c = new Float32Array(P.length * 2), l = new Float32Array(P.length);
+    P.forEach((p, i) => { c[2 * i] = p[0]; c[2 * i + 1] = p[1]; l[i] = p[2]; });
+    const o = await dec.run({ image_embeddings: emb, point_coords: new ort.Tensor('float32', c, [1, P.length, 2]), point_labels: new ort.Tensor('float32', l, [1, P.length]),
+      mask_input: new ort.Tensor('float32', new Float32Array(256 * 256), [1, 1, 256, 256]), has_mask_input: new ort.Tensor('float32', new Float32Array([0]), [1]),
+      orig_im_size: new ort.Tensor('float32', new Float32Array([1024, 1024]), [2]) });
+    const m = o.masks.data, out = new Uint8Array(1024 * 1024); for (let i = 0; i < out.length; i++) out[i] = m[i] > 0 ? 1 : 0;
+    return { mask: out, iou: o.iou_predictions.data[0] };
+  }
+  // 클릭한 점과 이어진 덩어리만 남김
+  function component(mask, x, y) {
+    const W = 1024, keep = new Uint8Array(W * W), st = [Math.round(y) * W + Math.round(x)];
+    if (!mask[st[0]]) { let best = -1, bd = 1e9; for (let i = 0; i < mask.length; i++) if (mask[i]) { const d = (i % W - x) ** 2 + ((i / W | 0) - y) ** 2; if (d < bd) { bd = d; best = i; } } if (best < 0 || bd > 400) return null; st[0] = best; }
+    let n = 0; keep[st[0]] = 1;
+    while (st.length) { const i = st.pop(); n++; const cx = i % W, cy = i / W | 0; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = cx + dx, yy = cy + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= W) continue; const k = yy * W + xx; if (mask[k] && !keep[k]) { keep[k] = 1; st.push(k); } } }
+    return { keep, n };
+  }
+  function hull(P) { P = P.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); const lo = [], up = [];
+    for (const p of P) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+    return lo.slice(0, -1).concat(up.slice(0, -1)); }
+  // 볼록 껍질에서 가장 작은 직사각형 (회전 캘리퍼스)
+  function minRect(H) { let best = null;
+    for (let i = 0; i < H.length; i++) { const a = H[i], b = H[(i + 1) % H.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (!L) continue; const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], v = [-u[1], u[0]];
+      let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9; for (const p of H) { const pu = p[0] * u[0] + p[1] * u[1], pv = p[0] * v[0] + p[1] * v[1]; u0 = Math.min(u0, pu); u1 = Math.max(u1, pu); v0 = Math.min(v0, pv); v1 = Math.max(v1, pv); }
+      const A = (u1 - u0) * (v1 - v0); if (!best || A < best.A) best = { A, R: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([s, t]) => [s * u[0] + t * v[0], s * u[1] + t * v[1]]) }; }
+    return best; }
+  // 테두리 따라가기 (무어 이웃) → 더글러스-포이커로 단순화
+  function trace(keep) { const W = 1024; let s = -1; for (let i = 0; i < keep.length; i++) if (keep[i]) { s = i; break; } if (s < 0) return [];
+    const on = (x, y) => x >= 0 && y >= 0 && x < W && y < W && keep[y * W + x]; const D = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+    let x = s % W, y = s / W | 0, d = 6; const out = [[x, y]], sx = x, sy = y;
+    for (let it = 0; it < 200000; it++) { let found = false; for (let k = 0; k < 8; k++) { const nd = (d + 6 + k) % 8, nx = x + D[nd][0], ny = y + D[nd][1]; if (on(nx, ny)) { x = nx; y = ny; d = nd; found = true; break; } }
+      if (!found || (x === sx && y === sy)) break; out.push([x, y]); }
+    return out; }
+  function dp(P, eps) { if (P.length < 3) return P; const a = P[0], b = P[P.length - 1]; let mi = 0, md = 0; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    for (let i = 1; i < P.length - 1; i++) { const d = Math.abs((b[0] - a[0]) * (a[1] - P[i][1]) - (a[0] - P[i][0]) * (b[1] - a[1])) / L; if (d > md) { md = d; mi = i; } }
+    return md > eps ? dp(P.slice(0, mi + 1), eps).slice(0, -1).concat(dp(P.slice(mi), eps)) : [a, b]; }
+  // 마스크 → 지붕 다각형. 직사각형에 가까우면 직사각형, 아니면 단순화한 윤곽
+  function toPoly(mask, x, y, mpp) {
+    const c = component(mask, x, y); if (!c || c.n < 30) return null;
+    const pts = []; const W = 1024; for (let i = 0; i < c.keep.length; i++) if (c.keep[i]) { const px = i % W, py = i / W | 0; if (!c.keep[i - 1] || !c.keep[i + 1] || !c.keep[i - W] || !c.keep[i + W]) pts.push([px + .5, py + .5]); }
+    const H = hull(pts), R = minRect(H), fill = c.n / R.A;
+    if (fill > 0.88) return { poly: R.R, kind: 'rect', fill, area: c.n * mpp * mpp };
+    const T = trace(c.keep); let S = dp(T.concat([T[0]]), 0.8 / mpp); S = S.slice(0, -1);
+    return { poly: S.length >= 3 ? S : R.R, kind: 'poly', fill, area: c.n * mpp * mpp };
+  }
+  root.SamRoof = { encode, decode, toPoly };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+  let aiOn = false, aiSess = null, aiImg = null, aiLast = null, aiBusy = false;
+  const aiKeys = { shift: false, ctrl: false };
+  document.addEventListener('keydown', e => { aiKeys.shift = e.shiftKey; aiKeys.ctrl = e.ctrlKey || e.metaKey; });
+  document.addEventListener('keyup', e => { aiKeys.shift = e.shiftKey; aiKeys.ctrl = e.ctrlKey || e.metaKey; });
+  function aiMsg(t) { const b = $('aiBusy'); b.hidden = !t; b.textContent = t || ''; }
+  function setAi(on) { aiOn = on; $('aiBtn').classList.toggle('on', on); $('aiBtn').textContent = on ? '🤖 AI 끄기 (ESC)' : '🤖 AI로 지붕 따기'; if (on && drawing) endDraw(); aiMsg(on ? '지붕을 한 번 눌러 주세요 · Shift+클릭 더하기 · Ctrl+클릭 빼기' : ''); if (on) setTimeout(() => { if (aiOn && !aiBusy) aiMsg(''); }, 3500); }
+  $('aiBtn').addEventListener('click', () => { if (map) setAi(!aiOn); });
+  async function aiLoad() {
+    if (aiSess) return aiSess;
+    const base = new URL('ai/', location.href).href;
+    if (!window.ort) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = base + 'ort.wasm.min.js'; sc.onload = ok; sc.onerror = () => no(new Error('ai 폴더의 ort.wasm.min.js를 찾지 못했습니다')); document.head.appendChild(sc); });
+    ort.env.wasm.wasmPaths = base; ort.env.wasm.numThreads = Math.min(4, (self.crossOriginIsolated && navigator.hardwareConcurrency) || 1);
+    const get = async f => { const r = await fetch(base + f); if (!r.ok) throw new Error('ai/' + f + ' 파일이 없습니다'); return new Uint8Array(await r.arrayBuffer()); };
+    const [a, b, d] = await Promise.all([get('sam_enc_1.bin'), get('sam_enc_2.bin'), get('sam_dec.onnx')]);
+    const e = new Uint8Array(a.length + b.length); e.set(a); e.set(b, a.length);
+    const opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+    aiSess = { enc: await ort.InferenceSession.create(e, opt), dec: await ort.InferenceSession.create(d, opt) };
+    return aiSess;
+  }
+  const AZ = 19, AN = 256 * 2 ** AZ, amx = lng => (lng + 180) / 360 * AN, amy = lat => { const sn = Math.sin(lat * Math.PI / 180); return (0.5 - Math.log((1 + sn) / (1 - sn)) / (4 * Math.PI)) * AN; };
+  const aix = x => x / AN * 360 - 180, aiy = y => { const n = Math.PI - 2 * Math.PI * y / AN; return 180 / Math.PI * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))); };
+  async function aiImage(cx, cy) {   // 클릭한 곳을 가운데로 1024×1024 브이월드 사진 → 임베딩
+    const x0 = Math.round(cx - 512), y0 = Math.round(cy - 512), cv = document.createElement('canvas'); cv.width = cv.height = 1024; const g = cv.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024); let bad = 0; const jobs = [];
+    for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + 1023) / 256); ty++) for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + 1023) / 256); tx++)
+      jobs.push(vwLoad(`https://api.vworld.kr/req/wmts/1.0.0/${VWORLD_KEY}/Satellite/${AZ}/${ty}/${tx}.jpeg`).then(i => { if (i) g.drawImage(i, tx * 256 - x0, ty * 256 - y0); else bad++; }));
+    await Promise.all(jobs); if (bad > jobs.length / 2) throw new Error('이 곳의 위성사진을 불러오지 못했습니다');
+    const rgba = g.getImageData(0, 0, 1024, 1024).data, S = await aiLoad();
+    aiMsg('AI가 사진을 읽는 중… (처음엔 몇 초 걸려요)'); await new Promise(r => setTimeout(r, 30));
+    const emb = await SamRoof.encode(ort, S.enc, rgba);
+    return { x0, y0, emb, mpp: 156543.03 * Math.cos(aiy(cy) * Math.PI / 180) / 2 ** AZ };
+  }
+  async function aiClick(ll) {
+    if (aiBusy) return; aiBusy = true;
+    const add = aiKeys.shift && aiLast, sub = aiKeys.ctrl && aiLast;
+    try {
+      if (!VWORLD_KEY) throw new Error('브이월드 키가 없습니다');
+      const cx = amx(ll.getLng()), cy = amy(ll.getLat());
+      aiMsg(aiSess ? 'AI 준비 중…' : 'AI 불러오는 중… (처음 한 번, 40MB 정도)');
+      const inside = im => im && cx - im.x0 > 96 && cx - im.x0 < 928 && cy - im.y0 > 96 && cy - im.y0 < 928;
+      if (!inside(aiImg) && !((add || sub) && aiLast && aiLast.img === aiImg && aiImg && cx - aiImg.x0 > 2 && cx - aiImg.x0 < 1022 && cy - aiImg.y0 > 2 && cy - aiImg.y0 < 1022)) aiImg = await aiImage(cx, cy);
+      const im = aiImg, pts = (add || sub) && aiLast.img === im ? aiLast.pts.concat([[cx - im.x0, cy - im.y0, sub ? 0 : 1]]) : [[cx - im.x0, cy - im.y0, 1]];
+      aiMsg('지붕 모양 따는 중…');
+      let { mask } = await SamRoof.decode(ort, aiSess.dec, im.emb, pts);
+      const p0 = pts.find(q => q[2] === 1); let res = SamRoof.toPoly(mask, p0[0], p0[1], im.mpp);
+      // 사진 끝에 닿으면 (아주 큰 건물) 지붕 가운데로 사진을 다시 잡아 한 번 더
+      if (res && res.poly.some(q => q[0] < 3 || q[1] < 3 || q[0] > 1021 || q[1] > 1021) && !(add || sub)) {
+        const mxp = res.poly.reduce((a, q) => a + q[0], 0) / res.poly.length + im.x0, myp = res.poly.reduce((a, q) => a + q[1], 0) / res.poly.length + im.y0;
+        aiImg = await aiImage(mxp, myp); const im2 = aiImg, q = [[cx - im2.x0, cy - im2.y0, 1]]; aiMsg('지붕 모양 따는 중…');
+        mask = (await SamRoof.decode(ort, aiSess.dec, im2.emb, q)).mask; res = SamRoof.toPoly(mask, q[0][0], q[0][1], im2.mpp); pts.length = 0; pts.push(...q);
+      }
+      if (!res) throw new Error('여기서는 지붕을 찾지 못했습니다. 지붕 가운데를 눌러 보세요');
+      if (res.area < 15) throw new Error('너무 작은 곳이 잡혔습니다. 지붕 가운데를 눌러 보세요');
+      if (res.area > 60000) throw new Error('너무 넓게 잡혔습니다. 지붕 가운데를 눌러 보세요');
+      const I = aiImg, nll = res.poly.map(([x, y]) => [aiy(y + I.y0), aix(x + I.x0)]);
+      if ((add || sub) && aiLast && roofs.includes(aiLast.roof)) { aiLast.roof.ll = nll; aiLast.pts = pts; cur = aiLast.roof.id; drawAll(); renderList(); save(); }
+      else {
+        const src = 'ai:' + Date.now(); addRoof({ ll: nll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '', src, fit: null });
+        const r = roofs[roofs.length - 1]; aiLast = { roof: r, pts, img: I }; save();
+      }
+      aiMsg(`✓ 지붕 약 ${Math.round(res.area).toLocaleString('ko-KR')}㎡ (${Math.round(res.area / 3.3058).toLocaleString('ko-KR')}평) · 모자라면 Shift+클릭, 넘치면 Ctrl+클릭`);
+      setTimeout(() => { if (!aiBusy) aiMsg(''); }, 4000);
+    } catch (e) { aiMsg('⚠ ' + (e.message || e)); setTimeout(() => { if (!aiBusy) aiMsg(''); }, 4500); }
+    finally { aiBusy = false; }
+  }
+
   // ---------- 로드뷰 (카카오) ----------
   let rvOn = false, rv = null, rvc = null, rvMarker = null;
   function setRv(on) {
@@ -711,8 +842,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     $('mapMsg').hidden = true; $('drawBtn').disabled = false; $('exclBtn').disabled = false; $('findBtn').disabled = false;
     // 햇살제안서에서 현장 주소를 넘겨 열었으면 바로 찾기
     setTimeout(() => { const q = new URLSearchParams(location.search).get('q'); if (q && $('addr')) { $('addr').value = q; $('findForm').requestSubmit(); } }, 600);
-    K.event.addListener(map, 'click', e => { if (drawing) addPoint(e.latLng); else if (rvOn) openRv(e.latLng); else if (addrTip) { addrTip.setMap(null); addrTip = null; } });
-    $('rvBtn').disabled = false;
+    K.event.addListener(map, 'click', e => { if (drawing) addPoint(e.latLng); else if (aiOn) aiClick(e.latLng); else if (rvOn) openRv(e.latLng); else if (addrTip) { addrTip.setMap(null); addrTip = null; } });
+    $('rvBtn').disabled = false; $('aiBtn').disabled = false;
     K.event.addListener(map, 'rightclick', e => showAddr(e.latLng));
     // 빠르게 두 번 찍으면 카카오가 '더블클릭'으로 보고 클릭을 빼먹음 → 더블클릭도 점으로 받음
     K.event.addListener(map, 'dblclick', e => { if (drawing) addPoint(e.latLng); });
@@ -1215,7 +1346,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       parcelLL = ring.map(([x, y]) => [y, x]);
       parcel = new K.Polygon({ map, path: parcelLL.map(([a, b]) => new K.LatLng(a, b)), strokeWeight: 3, strokeColor: '#c8ccd2', strokeOpacity: 1, fillColor: '#c8ccd2', fillOpacity: .08, zIndex: 1 });
       K.event.addListener(parcel, 'rightclick', e => showAddr(e.latLng));
-      K.event.addListener(parcel, 'click', e => { if (drawing) addPoint(e.latLng); });
+      K.event.addListener(parcel, 'click', e => { if (drawing) addPoint(e.latLng); else if (aiOn) aiClick(e.latLng); });
       // 면적 (평면 근사)
       const P = G.makeProj(parcelLL[0][0], parcelLL[0][1]), m2 = Math.abs(G.area(parcelLL.map(([a, b]) => P.toXY(a, b))));
       const pr = f.properties || {};
@@ -1307,7 +1438,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       blds.sort((a, b) => b.gis - a.gis);
       blds.forEach((b, i) => {
         const pg = new K.Polygon({ map, path: b.ll.map(([a, c]) => new K.LatLng(a, c)), strokeWeight: 2, strokeColor: '#33e1ff', strokeOpacity: 1, strokeStyle: 'shortdash', fillOpacity: 0, zIndex: 2 });
-        K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); });
+        K.event.addListener(pg, 'click', e => { if (drawing) addPoint(e.latLng); else if (aiOn) aiClick(e.latLng); });
         K.event.addListener(pg, 'rightclick', e => showAddr(e.latLng));
         const tag = new K.CustomOverlay({ map, position: new K.LatLng(b.ll.reduce((a, c) => a + c[0], 0) / b.ll.length, b.ll.reduce((a, c) => a + c[1], 0) / b.ll.length), content: `<div class="lenTag" style="background:rgba(0,120,160,.85)">건물 ${i + 1}</div>`, zIndex: 3 });
         b.tag = tag; b.pg = pg; bldShapes.push(pg, tag);
@@ -1556,7 +1687,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       r.shapes.markers.push(new K.CustomOverlay({ map, position: new K.LatLng(cy, east[1]), xAnchor: -0.06, yAnchor: 0.5, zIndex: 5,
         content: `<div class="roofTag${on ? ' on' : ''}"><b>${esc(roofName(r))}</b><br>${tt}${r.roof === 'slab' ? '·슬라브' : ''}${r.half ? '·반줄' : ''} · ${r.count}장<br><b>${fmtKW(r.count)}kW</b>${res.hmax ? ` · 최고 ${res.hmax.toFixed(2)}m` : ''}</div>` }));
     }
-    K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
+    K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else if (aiOn) aiClick(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
     // 용마루: ◆ 끌면 평행 이동, 양 끝 ■ 끌면 길이 조절 (ㄱ자는 날개마다)
     const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), single = !res.ridges;
     const rset = r.land || r.roof === 'slab' ? [] : single ? [{ poly: rxy, which: r.ridge || 'long', i: 0 }] : (res.wings || []).map((w, i) => ({ poly: w, which: 'long', i }));
@@ -1629,6 +1760,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       K.event.addListener(mp, 'rightclick', e => e && e.latLng && showAddr(e.latLng));
       K.event.addListener(mp, 'click', e => {
         if (drawing) return addPoint(e.latLng);
+        if (aiOn) return aiClick(e.latLng);
         const i = r.off.indexOf(m.key); if (i >= 0) r.off.splice(i, 1); else r.off.push(m.key);
         cur = r.id; drawAll(); renderList(); save();
       });
@@ -1820,7 +1952,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   try { setTimeout(() => { const sp = localStorage.getItem('gsShrink'); if (sp != null && $('shrinkPct')) $('shrinkPct').value = sp; $('shrinkPct') && $('shrinkPct').addEventListener('change', () => { try { localStorage.setItem('gsShrink', $('shrinkPct').value); } catch (e) {} }); }, 0); } catch (e) {}
   try { setTimeout(() => { const d = localStorage.getItem('gsDrawer'); if (d && $('drawer')) $('drawer').value = d; }, 0); } catch (e) {}
   function restore() { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) load(s); else renderList(); } catch (e) { renderList(); } }
-  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state };
+  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state, aiClick: (lat, lng) => aiClick(new K.LatLng(lat, lng)), aiMsg: () => $('aiBusy').textContent };
 
   // ---------- 배치도 그림 ----------
   function drawSheet() {
@@ -2189,6 +2321,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape' || e.isComposing) return;
     if (drawing) { endDraw(); return; }                       // 그리던 중이면 그리기만 멈춤
+    if (aiOn) { setAi(false); return; }
     if ($('rvBox') && !$('rvBox').hidden) { $('rvBox').hidden = true; return; }
     clearParcel(); if (addrTip) { addrTip.setMap(null); addrTip = null; }
     site = null; siteMode = ''; curJibun = ''; curJimok = ''; curAddr = '';
