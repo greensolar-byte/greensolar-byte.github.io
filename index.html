@@ -106,7 +106,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 16:15</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.30 16:29</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1817,7 +1817,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const lopt = { spanF: Array.from({ length: r.spans || 1 }, (_, k) => ((r.sr || {})[k] || {}).f), spans: r.spans || 1, sr: r.sr || {}, rg: r.rg || {}, half: !!r.half, shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF };
     // ㄱ자 건물은 날개 두 개로 나눠 용마루를 따로 (끄면 한 지붕으로)
     // 토지: 20° 모듈, 인삼밭형만, 경계선 3m, 땅 방향 / 정남향
+    // 용마루 없음(외쪽지붕): 용마루를 지붕 한쪽 끝에 붙여 지붕 전체를 한 경사면으로 보고, 양쪽 끝 중 모듈이 더 많이 들어가는 쪽을 씀
+    const noRidgeRes = () => { const o = Object.assign({}, lopt, { spans: 1, spanF: [undefined], sr: {} }), a = G.layoutRoof(xy, Object.assign({}, o, { ridgeF: 0.03 })), b = G.layoutRoof(xy, Object.assign({}, o, { ridgeF: 0.97 }));
+      const n = x => x.modules.length; r.ridgeF = n(a) >= n(b) ? 0.03 : 0.97; return n(a) >= n(b) ? a : b; };
     const res = r.land ? G.land.layoutRoof(xy, { land: true, rows: r.rows == null ? '2' : r.rows, pitch: r.pitch, orient: r.orient === 'south' ? 'south' : 'building' })
+      : r.noRidge && r.roof !== 'slab' ? noRidgeRes()
       : (r.lsplit !== false && G.layoutRoofL(xy, lopt)) || G.layoutRoof(xy, lopt);
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
     const EX = excls.map(e => { const ex = e.ll.map(([a, b]) => P.toXY(a, b)), m = +e.margin || 0; return m ? G.inset(ex, -m) : ex; }).filter(e => e.length >= 3);
@@ -1860,7 +1864,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     K.event.addListener(r.shapes.poly, 'click', e => { if (drawing) addPoint(e.latLng); else if (r.land) landClick(e.latLng); else { cur = r.id; drawAll(); renderList(); } });
     // 용마루: ◆ 끌면 평행 이동, 양 끝 ■ 끌면 길이 조절 (ㄱ자는 날개마다)
     const rxy = r.ll.map(([a, b]) => P.toXY(a, b)), single = !res.ridges;
-    const rset = r.land || r.roof === 'slab' ? [] : single ? [{ poly: rxy, which: r.ridge || 'long', i: 0 }] : (res.wings || []).map((w, i) => ({ poly: w, which: 'long', i }));
+    const rset = r.land || r.roof === 'slab' || r.noRidge ? [] : single ? [{ poly: rxy, which: r.ridge || 'long', i: 0 }] : (res.wings || []).map((w, i) => ({ poly: w, which: 'long', i }));
     r.rg = r.rg || {};
     r.shapes.ridgeL = [];
     rset.forEach(({ poly, which, i }) => {
@@ -2050,7 +2054,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   // 출력용 용마루 선 전부
   function ridgeLinesOf(r, xy) {
     const R = r.result || {}, g0 = (r.rg || {})[0] || {};
-    if (r.land || r.roof === 'slab') return [];
+    if (r.land || r.roof === 'slab' || r.noRidge) return [];
     if (R.ridges) return R.ridges.map((l, i) => ((r.rg || {})[i] || {}).n > 1 ? spanLines(r, R.wings[i], 'long', i, false) : [l]).flat().filter(Boolean);
     if ((r.spans || 1) > 1) return spanLines(r, xy, r.ridge || 'long', 0, true);
     const l = G.ridgeLine(xy, r.ridge || 'long', r.ridgeF, g0.t0, g0.t1); return l ? [l] : [];
@@ -2079,8 +2083,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="hint">${ginsengNote(R)} · 대지 경계선에서 3m · 앞끝~앞끝 간격 2단 8m · 3단 12m · 4단 16m</div>
       ${offN ? `<div class="hint">손으로 뺀 모듈 ${offN}장 <button type="button" class="del" data-act="reset">다시 넣기</button></div>` : ''}</div>`;
       return `<div class="roof on" data-id="${r.id}">${head}
-      <div class="btnRow">${r.type !== 'L' ? `<button type="button" class="del" data-act="ridge">${r.roof === 'slab' ? '↻ 배치 방향 돌리기' : '↻ 용마루 돌리기'}</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
-      ${r.roof !== 'slab' ? `<div class="spanRow">${r.type === 'L' ? [0, 1].map(i => `<span>날개${i + 1} 용마루 <button type="button" class="del" data-span="-1" data-w="${i}">−</button> <b>${(r.rg && r.rg[i] && r.rg[i].n) || 1}</b> <button type="button" class="del" data-span="1" data-w="${i}">+</button></span>`).join('') : `<span>용마루 <button type="button" class="del" data-span="-1">−</button> <b>${r.spans || 1}</b>개 <button type="button" class="del" data-span="1">+</button> <small>${(r.spans || 1) > 1 ? '다연동' : ''}</small></span>`}${r.type !== 'L' && (r.spans || 1) > 1 ? ` <button type="button" class="out" data-act="splitSpans" style="min-height:30px;padding:3px 10px">✂ 용마루마다 따로 나누기</button>` : ''}</div>` : ''}
+      <div class="btnRow">${r.type !== 'L' || r.noRidge ? `<button type="button" class="del" data-act="ridge">${r.roof === 'slab' ? '↻ 배치 방향 돌리기' : r.noRidge ? '↻ 경사 방향 돌리기' : '↻ 용마루 돌리기'}</button>` : ''}${r.roof !== 'slab' ? `<button type="button" class="del${r.noRidge ? ' on' : ''}" data-act="noRidge">${r.noRidge ? '용마루 되살리기' : '용마루 없애기'}</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
+      ${r.roof !== 'slab' && !r.noRidge ? `<div class="spanRow">${r.type === 'L' ? [0, 1].map(i => `<span>날개${i + 1} 용마루 <button type="button" class="del" data-span="-1" data-w="${i}">−</button> <b>${(r.rg && r.rg[i] && r.rg[i].n) || 1}</b> <button type="button" class="del" data-span="1" data-w="${i}">+</button></span>`).join('') : `<span>용마루 <button type="button" class="del" data-span="-1">−</button> <b>${r.spans || 1}</b>개 <button type="button" class="del" data-span="1">+</button> <small>${(r.spans || 1) > 1 ? '다연동' : ''}</small></span>`}${r.type !== 'L' && (r.spans || 1) > 1 ? ` <button type="button" class="out" data-act="splitSpans" style="min-height:30px;padding:3px 10px">✂ 용마루마다 따로 나누기</button>` : ''}</div>` : ''}
       <div class="g2">
         <div><label>지붕 종류</label><select data-f="roof"><option value="pitched"${r.roof !== 'slab' ? ' selected' : ''}>경사 지붕</option><option value="slab"${r.roof === 'slab' ? ' selected' : ''}>슬라브</option></select></div>
         ${hasS && r.roof !== 'slab' ? `<div><label>지붕 경사 (°)</label><input type="number" step="1" min="0" max="30" data-f="slope" placeholder="13" value="${esc(r.slope == null ? '' : r.slope)}"></div>` : ''}
@@ -2122,6 +2126,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     else if (a && a.dataset.act === 'reset') { r.off = []; }
     else if (e.target.closest('[data-span]')) { const b = e.target.closest('[data-span]'), d = +b.dataset.span; if (b.dataset.w != null) { r.rg = r.rg || {}; const w = +b.dataset.w; r.rg[w] = Object.assign({}, r.rg[w] || {}, { sr: {}, n: Math.max(1, Math.min(12, ((r.rg[w] || {}).n || 1) + d)) }); } else { r.spans = Math.max(1, Math.min(12, (r.spans || 1) + d)); r.sr = {}; } r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'ori') { r.orient = a.dataset.v; r.off = []; cur = r.id; }
+    else if (a && a.dataset.act === 'noRidge') { r.noRidge = !r.noRidge; r.ridgeF = ''; r.rg = {}; r.sr = {}; r.spans = 1; r.off = []; if (r.noRidge) r.lsplit = false; cur = r.id; }
     else if (a && a.dataset.act === 'ridge') { r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; r.rg = {}; r.sr = {}; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'half') { r.half = !r.half; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'dims') { const L = +box.querySelector('[data-dim=L]').value, S = +box.querySelector('[data-dim=S]').value; if (!(L > 1 && S > 1)) return; setDims(r, Math.max(L, S), Math.min(L, S)); r.off = []; r.fit = null; cur = r.id; }
@@ -2147,7 +2152,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, holes: r.holes || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, noRidge: r.noRidge || undefined, holes: r.holes || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { if (exporting) return; try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
