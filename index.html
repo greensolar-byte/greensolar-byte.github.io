@@ -115,7 +115,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 11:08</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 11:44</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1747,7 +1747,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   function landFromParts(parts, like) {
     const g = mergeParcels(parts.map(p => ({ jb: p.jb, ll: p.ll }))); if (g.length !== 1) return null;
     return { ll: g[0].ll, gaps: g[0].gaps.length ? g[0].gaps : undefined, parts, jibuns: parts.map(p => p.jb), land: true, rows: like.rows || '2', orient: like.orient || 'building', pitch: like.pitch || '', src: 'm:' + parts.map(p => p.src).join('|'), lsplit: false,
-      holes: parts.flatMap(p => p.holes || []), noHoles: like.noHoles || undefined, addr: parts[0].pre, jibun: parts[0].jb + ' 외 ' + (parts.length - 1) + '필지' };
+      holes: parts.flatMap(p => p.holes || []), noHoles: like.noHoles || undefined, ledge: like.ledge, addr: parts[0].pre, jibun: parts[0].jb + ' 외 ' + (parts.length - 1) + '필지' };
   }
   function dropRoof(o) { clearShapes(o); roofs = roofs.filter(x => x !== o); }
   function mergeLand(r) {
@@ -1765,13 +1765,13 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   function splitLand(r) {
     const parts = r.parts || []; if (parts.length < 2) return;
     dropRoof(r);
-    parts.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, noMerge: true, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
+    parts.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, ledge: r.ledge, noMerge: true, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
   }
   function toggleSrc(key, ll, fit, land) {
     const r = roofs.find(x => x.src === key || (x.parts || []).some(p => p.src === key));
     if (r && r.parts && r.src !== key) {   // 묶은 땅에서 한 필지만 빼기 → 나머지는 다시 묶음
       const rest = r.parts.filter(p => p.src !== key); dropRoof(r);
-      rest.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
+      rest.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, ledge: r.ledge, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
       const mine = roofs.filter(x => rest.some(p => p.src === x.src)); mine.forEach(x => { if (roofs.includes(x)) mergeLand(x); });
       drawAll(); renderList(); save(); return;
     }
@@ -2138,6 +2138,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     if (!proj && roofs.length) { const [lat, lng] = roofs[0].ll[0]; proj = G.makeProj(lat, lng); }
     return proj;
   }
+  const landEdge = r => { const v = r.ledge; return v === '' || v == null || isNaN(+v) ? 3 : Math.max(0, Math.min(50, +v)); };   // 토지 경계 이격 (m, 기본 3)
+  const fmtM = v => (Math.round(v * 100) / 100).toString();
   function compute(r) {
     const P = ensureProj(), xy = r.ll.map(([a, b]) => P.toXY(a, b));
     const lopt = { spanF: Array.from({ length: r.spans || 1 }, (_, k) => ((r.sr || {})[k] || {}).f), spans: r.spans || 1, sr: r.sr || {}, rg: r.rg || {}, half: !!r.half, shade: shadeSrc, rows: r.rows == null ? 'auto' : r.rows, edge: 0.5, pitch: r.pitch, slope: r.slope, roof: r.roof, orient: 'building', ridge: r.ridge === 'short' ? 'short' : 'long', ridgeF: r.ridgeF };
@@ -2146,7 +2148,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     // 용마루 없음(외쪽지붕): 용마루를 지붕 한쪽 끝에 붙여 지붕 전체를 한 경사면으로 보고, 양쪽 끝 중 모듈이 더 많이 들어가는 쪽을 씀
     const noRidgeRes = () => { const o = Object.assign({}, lopt, { spans: 1, spanF: [undefined], sr: {} }), a = G.layoutRoof(xy, Object.assign({}, o, { ridgeF: 0.03 })), b = G.layoutRoof(xy, Object.assign({}, o, { ridgeF: 0.97 }));
       const n = x => x.modules.length; r.ridgeF = n(a) >= n(b) ? 0.03 : 0.97; return n(a) >= n(b) ? a : b; };
-    const res = r.land ? G.land.layoutRoof(xy, { land: true, rows: r.rows == null ? '2' : r.rows, pitch: r.pitch, orient: r.orient === 'south' ? 'south' : 'building' })
+    const res = r.land ? G.land.layoutRoof(xy, { land: true, edge: landEdge(r), rows: r.rows == null ? '2' : r.rows, pitch: r.pitch, orient: r.orient === 'south' ? 'south' : 'building' })
       : r.noRidge && r.roof !== 'slab' ? noRidgeRes()
       : (r.lsplit !== false && G.layoutRoofL(xy, lopt)) || G.layoutRoof(xy, lopt);
     // 빼는 영역(이격 포함)에 걸린 모듈은 빼고, 손으로 뺀 모듈은 표시만 남김
@@ -2156,7 +2158,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const hs = (r.noHoles ? [] : r.holes || []).concat(roofs.filter(o => o !== r && !o.land).map(o => o.ll));
       for (const h of hs) { const hx = h.map(([a, b]) => P.toXY(a, b)); if (hx.length >= 3) EX.push(G.inset(hx, -1)); }
       // 여러 필지를 합친 땅 안에 끼어 있는 다른 필지(목록에 없는 땅·도로)는 경계선처럼 3m 띄움
-      for (const h of (r.gaps || [])) { const hx = h.map(([a, b]) => P.toXY(a, b)); if (hx.length >= 3) EX.push(G.inset(hx, -3)); }
+      for (const h of (r.gaps || [])) { const hx = h.map(([a, b]) => P.toXY(a, b)); if (hx.length >= 3) { const d = landEdge(r); EX.push(d ? G.inset(hx, -d) : hx); } }
     }
     r.off = r.off || [];
     for (const m of res.modules) {
@@ -2407,11 +2409,13 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       <div class="g2">
         <div><label>단수</label><select data-f="rows">${[['2', '2단'], ['3', '3단'], ['4', '4단'], ['auto', '자동']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? '2' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         ${r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.land.PITCH[+(r.rows || 2)].toFixed(1)}" value="${esc(r.pitch || '')}"></div>` : '<div></div>'}
+        <div><label>경계 이격 (m)</label><input type="number" step="0.5" min="0" max="50" data-f="ledge" placeholder="3" value="${esc(r.ledge == null ? '' : r.ledge)}" title="대지 경계선에서 모듈까지 띄울 거리 · 0이면 이격 없음 · 비우면 기본 3m"></div>
+        <div class="hint" style="align-self:end">${landEdge(r) ? `경계에서 ${fmtM(landEdge(r))}m 띄움` : '<b style="color:#c01818">이격 없음</b> (경계선까지 배치)'}${landEdge(r) !== 3 ? ' <button type="button" class="del" data-act="ledge3">3m로</button>' : ''}</div>
       </div>
-      ${r.jibuns && r.jibuns.length > 1 ? `<div class="hint">붙어 있는 ${r.jibuns.length}필지를 한 땅으로 묶었습니다 (${esc(r.jibuns.join(', '))}) · 필지 사이 경계는 이격 없음, 바깥 경계에만 3m${r.gaps ? ` · 안에 낀 다른 땅 ${r.gaps.length}곳도 둘레 3m` : ''}${r.parts ? ' <button type="button" class="del" data-act="splitLand">필지마다 따로 배치</button>' : ''}</div>` : ''}
-      ${r.noMerge ? `<div class="hint">필지마다 따로 배치 중 (경계마다 3m) <button type="button" class="del" data-act="mergeLand">옆 땅과 다시 묶기</button></div>` : ''}
+      ${r.jibuns && r.jibuns.length > 1 ? `<div class="hint">붙어 있는 ${r.jibuns.length}필지를 한 땅으로 묶었습니다 (${esc(r.jibuns.join(', '))}) · 필지 사이 경계는 이격 없음, 바깥 경계에만 ${fmtM(landEdge(r))}m${r.gaps ? ` · 안에 낀 다른 땅 ${r.gaps.length}곳도 둘레 ${fmtM(landEdge(r))}m` : ''}${r.parts ? ' <button type="button" class="del" data-act="splitLand">필지마다 따로 배치</button>' : ''}</div>` : ''}
+      ${r.noMerge ? `<div class="hint">필지마다 따로 배치 중 (경계마다 ${fmtM(landEdge(r))}m) <button type="button" class="del" data-act="mergeLand">옆 땅과 다시 묶기</button></div>` : ''}
       ${r.holes && r.holes.length ? `<div class="hint" style="color:#0a6f8a">${r.noHoles ? '건축선(하늘색 점선) 자리에도 모듈을 놓았습니다 · 실제로 건물이 없는지 위성사진·로드뷰로 확인하세요' : `이 땅의 건축선 ${r.holes.length}곳은 비워 두었습니다 (둘레 1m)`} <button type="button" class="del${r.noHoles ? ' on' : ''}" data-act="noHoles">${r.noHoles ? '건축선 자리 비우기' : '건축선 자리에도 배치'}</button></div>` : ''}
-      <div class="hint">${ginsengNote(R)} · 대지 경계선에서 3m · 앞끝~앞끝 간격 2단 8m · 3단 12m · 4단 16m</div>
+      <div class="hint">${ginsengNote(R)} · 대지 경계선에서 ${fmtM(landEdge(r))}m · 앞끝~앞끝 간격 2단 8m · 3단 12m · 4단 16m</div>
       ${offN ? `<div class="hint">손으로 뺀 모듈 ${offN}장 <button type="button" class="del" data-act="reset">다시 넣기</button></div>` : ''}</div>`;
       return `<div class="roof on" data-id="${r.id}">${head}
       <div class="btnRow">${r.type !== 'L' || r.noRidge ? `<button type="button" class="del" data-act="ridge">${r.roof === 'slab' ? '↻ 배치 방향 돌리기' : r.noRidge ? '↻ 경사 방향 돌리기' : '↻ 용마루 돌리기'}</button>` : ''}${r.roof !== 'slab' ? `<button type="button" class="del${r.noRidge ? ' on' : ''}" data-act="noRidge">${r.noRidge ? '용마루 되살리기' : '용마루 없애기'}</button>` : ''}<button type="button" class="del halfBtn${r.half ? ' on' : ''}" data-act="half">${r.half ? '반줄 빼기' : '+ 반줄'}</button></div>
@@ -2457,6 +2461,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     else if (a && a.dataset.act === 'reset') { r.off = []; }
     else if (e.target.closest('[data-span]')) { const b = e.target.closest('[data-span]'), d = +b.dataset.span; if (b.dataset.w != null) { r.rg = r.rg || {}; const w = +b.dataset.w; r.rg[w] = Object.assign({}, r.rg[w] || {}, { sr: {}, n: Math.max(1, Math.min(12, ((r.rg[w] || {}).n || 1) + d)) }); } else { r.spans = Math.max(1, Math.min(12, (r.spans || 1) + d)); r.sr = {}; } r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'ori') { r.orient = a.dataset.v; r.off = []; cur = r.id; }
+    else if (a && a.dataset.act === 'ledge3') { r.ledge = ''; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'splitLand') { splitLand(r); drawAll(); renderList(); save(); return; }
     else if (a && a.dataset.act === 'mergeLand') { roofs.filter(x => x.land && x.noMerge).forEach(x => { x.noMerge = false; }); [...roofs].filter(x => x.land).forEach(x => { if (roofs.includes(x)) mergeLand(x); }); drawAll(); renderList(); save(); return; }
     else if (a && a.dataset.act === 'noHoles') { r.noHoles = !r.noHoles; r.off = []; cur = r.id; }
@@ -2479,14 +2484,14 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('roofs').addEventListener('change', e => {
     if (e.target.matches('[data-lsplit]')) { const r = roofs.find(x => x.id === +e.target.closest('.roof').dataset.id); r.lsplit = e.target.checked; r.rg = {}; drawAll(); renderList(); save(); return; }
     const f = e.target.dataset.f; if (!f) return; const r = roofs.find(x => x.id === +e.target.closest('.roof').dataset.id);
-    r[f] = e.target.value; if (f === 'rows') r.pitch = ''; drawAll(); renderList(); save();
+    r[f] = e.target.value; if (f === 'rows') r.pitch = ''; if (f === 'ledge') r.off = []; drawAll(); renderList(); save();
   });
 
   $('excls').addEventListener('click', e => { const d = e.target.closest('[data-exdel]'); if (!d) return; const id = +e.target.closest('[data-ex]').dataset.ex; excls = excls.filter(x => x.id !== id); drawExcl(); drawAll(); renderList(); save(); });
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, noRidge: r.noRidge || undefined, holes: r.holes || undefined, noHoles: r.noHoles || undefined, gaps: r.gaps || undefined, jibuns: r.jibuns || undefined, parts: r.parts || undefined, noMerge: r.noMerge || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, noRidge: r.noRidge || undefined, holes: r.holes || undefined, noHoles: r.noHoles || undefined, gaps: r.gaps || undefined, jibuns: r.jibuns || undefined, ledge: r.ledge == null || r.ledge === '' ? undefined : r.ledge, parts: r.parts || undefined, noMerge: r.noMerge || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { if (exporting) return; try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
