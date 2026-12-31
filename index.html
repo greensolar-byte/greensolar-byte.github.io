@@ -115,7 +115,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:58</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 11:08</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -902,7 +902,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const hb = blds.find(x => inPoly(x.ll, lat, lng));
     if (hb) { const added = await useBld(hb, ll); aiMsg(added === false ? '이미 배치한 지붕을 골랐습니다' : added === true ? '✓ 건물 지붕에 배치했습니다' : `✓ ${added}에 배치했습니다 · 다른 동도 누르면 추가돼요`); setTimeout(() => aiMsg(''), 3500); return; }
     if (blds.length === 0 && $('bldList') && /찾는 중/.test($('bldList').textContent)) { aiMsg('건물 정보를 불러오는 중입니다 · 잠시 뒤 다시 눌러 주세요'); setTimeout(() => aiMsg(''), 2500); return; }
-    const key = srcKey('p', parcelLL), lr = roofs.find(r => r.src === key);
+    const key = srcKey('p', parcelLL), lr = roofs.find(r => r.src === key || (r.parts || []).some(p => p.src === key));
     if (!lr && /^(도|천|구|철|제|유|수)$/.test(String(curJimok || '').trim())) { aiMsg(`지목이 ${jimokName(curJimok)}이라 토지 배치를 하지 않았습니다 · 필요하면 [토지에 배치하기]를 누르세요`); setTimeout(() => aiMsg(''), 3500); return; }
     if (!lr) { toggleSrc(key, parcelLL.slice(), null, true); save(); aiMsg('✓ 토지 형식으로 배치했습니다 · [토지 배치 빼기]로 뺄 수 있어요'); }
     else { cur = lr.id; drawAll(); renderList(); aiMsg('토지 배치를 골랐습니다'); }
@@ -1740,10 +1740,43 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('parcelRoof').addEventListener('click', () => { if (!parcelLL) return; toggleSrc(srcKey('p', parcelLL), parcelLL.slice(), null, true); });
   // 같은 버튼을 다시 누르면 그 버튼으로 올린 배치를 없앰
   function srcKey(t, ll) { return t + ':' + ll[0][0].toFixed(7) + ',' + ll[0][1].toFixed(7) + ':' + ll.length; }
+  // ---------- 붙어 있는 토지 배치는 한 땅으로 묶기 (필지 사이 경계는 이격 없음, 바깥 경계만 3m) ----------
+  function lotOf(r) { const w = String(r.addr || '').trim().split(/\s+/), last = w[w.length - 1] || ''; return /^(산\s*)?\d/.test(last) ? [w.slice(0, -1).join(' '), last] : [w.join(' '), String(r.jibun || '').trim().split(/\s+/).pop() || '']; }
+  const partsOf = o => o.parts || [{ ll: o.ll, holes: o.holes, src: o.src, pre: lotOf(o)[0], jb: lotOf(o)[1] }];
+  const touches = (A, B) => mergeParcels([{ jb: 'a', ll: A }, { jb: 'b', ll: B }]).length === 1;
+  function landFromParts(parts, like) {
+    const g = mergeParcels(parts.map(p => ({ jb: p.jb, ll: p.ll }))); if (g.length !== 1) return null;
+    return { ll: g[0].ll, gaps: g[0].gaps.length ? g[0].gaps : undefined, parts, jibuns: parts.map(p => p.jb), land: true, rows: like.rows || '2', orient: like.orient || 'building', pitch: like.pitch || '', src: 'm:' + parts.map(p => p.src).join('|'), lsplit: false,
+      holes: parts.flatMap(p => p.holes || []), noHoles: like.noHoles || undefined, addr: parts[0].pre, jibun: parts[0].jb + ' 외 ' + (parts.length - 1) + '필지' };
+  }
+  function dropRoof(o) { clearShapes(o); roofs = roofs.filter(x => x !== o); }
+  function mergeLand(r) {
+    if (!r || !r.land || r.noMerge) return r;
+    let base = r;
+    for (let k = 0; k < 30; k++) {
+      const o = roofs.find(x => x !== base && x.land && !x.noMerge && touches(x.ll, base.ll)); if (!o) break;
+      const nr = landFromParts(partsOf(o).concat(partsOf(base)), o); if (!nr) break;
+      dropRoof(o); dropRoof(base); addRoof(nr); base = roofs[roofs.length - 1];
+    }
+    if (base !== r) { drawAll(); renderList(); save(); aiMsg(`✓ 붙어 있는 ${base.parts.length}필지를 한 땅으로 묶어 배치했습니다 (바깥 경계만 3m)`); setTimeout(() => aiMsg(''), 3500); }
+    return base;
+  }
+  // 묶은 땅 다시 나누기 (필지마다 따로 3m)
+  function splitLand(r) {
+    const parts = r.parts || []; if (parts.length < 2) return;
+    dropRoof(r);
+    parts.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, noMerge: true, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
+  }
   function toggleSrc(key, ll, fit, land) {
-    const r = roofs.find(x => x.src === key);
+    const r = roofs.find(x => x.src === key || (x.parts || []).some(p => p.src === key));
+    if (r && r.parts && r.src !== key) {   // 묶은 땅에서 한 필지만 빼기 → 나머지는 다시 묶음
+      const rest = r.parts.filter(p => p.src !== key); dropRoof(r);
+      rest.forEach(p => addRoof({ ll: p.ll, land: true, rows: r.rows || '2', orient: r.orient || 'building', pitch: r.pitch || '', src: p.src, lsplit: false, holes: p.holes, noHoles: r.noHoles || undefined, addr: (p.pre ? p.pre + ' ' : '') + p.jb, jibun: p.jb }));
+      const mine = roofs.filter(x => rest.some(p => p.src === x.src)); mine.forEach(x => { if (roofs.includes(x)) mergeLand(x); });
+      drawAll(); renderList(); save(); return;
+    }
     if (r) { clearShapes(r); roofs = roofs.filter(x => x !== r); if (cur === r.id) cur = roofs.length ? roofs[roofs.length - 1].id : null; drawAll(); renderList(); }
-    else addRoof(land ? { ll, land: true, rows: '2', orient: 'building', pitch: '', src: key, lsplit: false, holes: blds.filter(b => b.ll.some(([a, c]) => inPoly(ll, a, c))).map(b => b.ll) } : { ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '', src: key, fit: fit || null });
+    else { addRoof(land ? { ll, land: true, rows: '2', orient: 'building', pitch: '', src: key, lsplit: false, holes: blds.filter(b => b.ll.some(([a, c]) => inPoly(ll, a, c))).map(b => b.ll) } : { ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '', src: key, fit: fit || null }); if (land) mergeLand(roofs[roofs.length - 1]); }
     save();
   }
   function srcBtns() {
@@ -2375,7 +2408,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
         <div><label>단수</label><select data-f="rows">${[['2', '2단'], ['3', '3단'], ['4', '4단'], ['auto', '자동']].map(([v, l]) => `<option value="${v}"${String(r.rows == null ? '2' : r.rows) === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
         ${r.rows !== 'auto' ? `<div><label>줄 간격 (m)</label><input type="number" step="0.1" min="0" data-f="pitch" placeholder="${G.land.PITCH[+(r.rows || 2)].toFixed(1)}" value="${esc(r.pitch || '')}"></div>` : '<div></div>'}
       </div>
-      ${r.jibuns && r.jibuns.length > 1 ? `<div class="hint">붙어 있는 ${r.jibuns.length}필지를 한 땅으로 묶었습니다 (${esc(r.jibuns.join(', '))}) · 필지 사이 경계는 이격 없음, 바깥 경계에만 3m${r.gaps ? ` · 안에 낀 다른 땅 ${r.gaps.length}곳도 둘레 3m` : ''}</div>` : ''}
+      ${r.jibuns && r.jibuns.length > 1 ? `<div class="hint">붙어 있는 ${r.jibuns.length}필지를 한 땅으로 묶었습니다 (${esc(r.jibuns.join(', '))}) · 필지 사이 경계는 이격 없음, 바깥 경계에만 3m${r.gaps ? ` · 안에 낀 다른 땅 ${r.gaps.length}곳도 둘레 3m` : ''}${r.parts ? ' <button type="button" class="del" data-act="splitLand">필지마다 따로 배치</button>' : ''}</div>` : ''}
+      ${r.noMerge ? `<div class="hint">필지마다 따로 배치 중 (경계마다 3m) <button type="button" class="del" data-act="mergeLand">옆 땅과 다시 묶기</button></div>` : ''}
       ${r.holes && r.holes.length ? `<div class="hint" style="color:#0a6f8a">${r.noHoles ? '건축선(하늘색 점선) 자리에도 모듈을 놓았습니다 · 실제로 건물이 없는지 위성사진·로드뷰로 확인하세요' : `이 땅의 건축선 ${r.holes.length}곳은 비워 두었습니다 (둘레 1m)`} <button type="button" class="del${r.noHoles ? ' on' : ''}" data-act="noHoles">${r.noHoles ? '건축선 자리 비우기' : '건축선 자리에도 배치'}</button></div>` : ''}
       <div class="hint">${ginsengNote(R)} · 대지 경계선에서 3m · 앞끝~앞끝 간격 2단 8m · 3단 12m · 4단 16m</div>
       ${offN ? `<div class="hint">손으로 뺀 모듈 ${offN}장 <button type="button" class="del" data-act="reset">다시 넣기</button></div>` : ''}</div>`;
@@ -2423,6 +2457,8 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     else if (a && a.dataset.act === 'reset') { r.off = []; }
     else if (e.target.closest('[data-span]')) { const b = e.target.closest('[data-span]'), d = +b.dataset.span; if (b.dataset.w != null) { r.rg = r.rg || {}; const w = +b.dataset.w; r.rg[w] = Object.assign({}, r.rg[w] || {}, { sr: {}, n: Math.max(1, Math.min(12, ((r.rg[w] || {}).n || 1) + d)) }); } else { r.spans = Math.max(1, Math.min(12, (r.spans || 1) + d)); r.sr = {}; } r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'ori') { r.orient = a.dataset.v; r.off = []; cur = r.id; }
+    else if (a && a.dataset.act === 'splitLand') { splitLand(r); drawAll(); renderList(); save(); return; }
+    else if (a && a.dataset.act === 'mergeLand') { roofs.filter(x => x.land && x.noMerge).forEach(x => { x.noMerge = false; }); [...roofs].filter(x => x.land).forEach(x => { if (roofs.includes(x)) mergeLand(x); }); drawAll(); renderList(); save(); return; }
     else if (a && a.dataset.act === 'noHoles') { r.noHoles = !r.noHoles; r.off = []; cur = r.id; }
     else if (a && a.dataset.act === 'noRidge') { r.noRidge = !r.noRidge; r.ridgeF = ''; r.rg = {}; r.sr = {}; r.spans = 1; r.off = []; if (r.noRidge) r.lsplit = false; cur = r.id; }
     else if (a && a.dataset.act === 'ridge') { r.ridge = r.ridge === 'short' ? 'long' : 'short'; r.ridgeF = ''; r.rg = {}; r.sr = {}; r.off = []; cur = r.id; }
@@ -2450,7 +2486,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   $('excls').addEventListener('change', e => { if (!e.target.matches('[data-exm]')) return; const id = +e.target.closest('[data-ex]').dataset.ex, x = excls.find(v => v.id === id); x.margin = e.target.value; drawExcl(); drawAll(); renderList(); save(); });
 
   // ---------- 저장 / 복원 ----------
-  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, noRidge: r.noRidge || undefined, holes: r.holes || undefined, noHoles: r.noHoles || undefined, gaps: r.gaps || undefined, jibuns: r.jibuns || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
+  function state() { return { v: 1, addr: $('addr').value, title: $('title').value, center: map ? [map.getCenter().getLat(), map.getCenter().getLng(), map.getLevel()] : null, roofs: roofs.map(r => ({ ll: r.ll, type: r.type, rows: r.rows, edge: r.edge, pitch: r.pitch || '', src: r.src || '', jibun: r.jibun || '', addr: r.addr || '', land: !!r.land, half: !!r.half, spans: r.spans || 1, lsplit: r.lsplit === false ? false : undefined, fit: r.fit || null, ai: r.ai || null, bc: r.bc || null, noRidge: r.noRidge || undefined, holes: r.holes || undefined, noHoles: r.noHoles || undefined, gaps: r.gaps || undefined, jibuns: r.jibuns || undefined, parts: r.parts || undefined, noMerge: r.noMerge || undefined, slope: r.slope == null ? '' : r.slope, ridgeF: r.ridgeF == null ? '' : r.ridgeF, rg: r.rg || {}, roof: r.roof || 'pitched', orient: r.orient, ridge: r.ridge, off: r.off || [] })), excls: excls.map(e => ({ ll: e.ll, margin: e.margin })) }; }
   function save() { if (exporting) return; try { localStorage.setItem(STORE, JSON.stringify(state())); } catch (e) {} }
   function load(s, fromFile) {
     roofs.forEach(clearShapes); roofs = []; proj = null; cur = null;
@@ -2465,7 +2501,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   try { setTimeout(() => { const sp = localStorage.getItem('gsShrink'); if (sp != null && $('shrinkPct')) $('shrinkPct').value = sp; $('shrinkPct') && $('shrinkPct').addEventListener('change', () => { try { localStorage.setItem('gsShrink', $('shrinkPct').value); } catch (e) {} }); }, 0); } catch (e) {}
   try { setTimeout(() => { const d = localStorage.getItem('gsDrawer'); if (d && $('drawer')) $('drawer').value = d; }, 0); } catch (e) {}
   function restore() { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) load(s); else renderList(); } catch (e) { renderList(); } }
-  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state, aiClick: (lat, lng) => aiClick(new K.LatLng(lat, lng)), aiMsg: () => $('aiBusy').textContent, setParcel: ll => { parcelLL = ll; }, merge: l => mergeParcels(l), exportSet: () => { const X = exportSet(); return { n: X.rs.length, title: X.title }; } };
+  window.__layoutTest = { toggleSrc: (k, ll, f, land) => toggleSrc(k, ll, f, land), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state, aiClick: (lat, lng) => aiClick(new K.LatLng(lat, lng)), aiMsg: () => $('aiBusy').textContent, setParcel: ll => { parcelLL = ll; }, merge: l => mergeParcels(l), exportSet: () => { const X = exportSet(); return { n: X.rs.length, title: X.title }; } };
 
   // ---------- 배치도 그림 ----------
   function drawSheet() {
