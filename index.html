@@ -112,7 +112,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:29</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:35</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -246,6 +246,40 @@ h1{letter-spacing:-.01em!important}
     const out = [];
     for (let i = 0; i < n; i++) { const L1 = lines[(i - 1 + n) % n], L2 = lines[i]; out.push(intersect(L1[0], L1[1], L2[0], L2[1]) || L2[0]); }
     if (Math.sign(area(out)) !== Math.sign(area(P)) || Math.abs(area(out)) < 0.5) return [];
+    return out;
+  }
+  // 꼬이지 않는 이격선: 좁은 꼬리·잘록한 곳이 있는 땅은 단순 평행 이동으로 줄이면 선이 꼬여 겹침
+  //  → 꼬일 때만 '변마다 d 두께 띠 + 꼭짓점 원'을 땅에서 빼서 진짜 안쪽 영역을 구함 (여러 조각이 될 수 있음)
+  function selfX(P) {
+    const n = P.length, cr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n];
+      for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const c = P[j], d = P[(j + 1) % n];
+        if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0]) || Math.max(a[1], b[1]) < Math.min(c[1], d[1]) || Math.max(c[1], d[1]) < Math.min(a[1], b[1])) continue;
+        if (cr(a, b, c) * cr(a, b, d) < 0 && cr(c, d, a) * cr(c, d, b) < 0) return true; } }
+    return false;
+  }
+  const insetCache = new Map();
+  function insetParts(P, d) {
+    const pc = root.polygonClipping;
+    const one = inset(P, d);
+    if (!d || d < 0 || !pc) return one.length >= 3 ? [one] : [];
+    const okPt = q => { if (!inPolyXY(P, q)) return false; for (let i = 0; i < P.length; i++) if (segDist(q, P[i], P[(i + 1) % P.length]) < d * 0.98) return false; return true; };   // 줄인 선의 꼭짓점이 모든 경계선에서 d 이상 떨어져야 정상 (잘록한 목에선 뒤집힌 띠가 생김)
+    if (one.length >= 3 && !selfX(one) && one.every((q, i) => okPt(q) && okPt([(q[0] + one[(i + 1) % one.length][0]) / 2, (q[1] + one[(i + 1) % one.length][1]) / 2]))) return [one];
+    const key = d + '|' + P.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(';'); if (insetCache.has(key)) return insetCache.get(key);
+    const cut = [], N = 16;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[i], b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < 1e-6) continue;
+      const nx = -dy / L * d, ny = dx / L * d;
+      cut.push([[[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny], [a[0] + nx, a[1] + ny]]]);
+      const c = []; for (let k = 0; k <= N; k++) { const t = 2 * Math.PI * (k % N) / N; c.push([a[0] + d * Math.cos(t), a[1] + d * Math.sin(t)]); } cut.push([c]);
+    }
+    let out = [];
+    const rd = v => Math.round(v * 1000) / 1000, R3 = g => g.map(r => r.map(p => [rd(p[0]), rd(p[1])]));
+    const diff = () => { let U = null; for (let i = 0; i < cut.length; i += 8) { const part = pc.union(...cut.slice(i, i + 8).map(R3)); U = U ? pc.union(U, part) : part; } return pc.difference([R3([P.concat([P[0]])])[0]], U); };
+    try { out = diff().map(q => q[0].slice(0, -1)).map(q => simplifyPoly(q, 0.05)).filter(q => q.length >= 3 && Math.abs(area(q)) >= 1); }
+    catch (e) { out = one.length >= 3 ? [one] : []; }
+    out.sort((x, y) => Math.abs(area(y)) - Math.abs(area(x)));
+    if (insetCache.size > 200) insetCache.clear(); insetCache.set(key, out);
     return out;
   }
   // 짧은 변·거의 일직선 점 정리 (이격선이 꼬이지 않게)
@@ -538,8 +572,16 @@ h1{letter-spacing:-.01em!important}
     const spanPts = nSp > 1 ? spanF.map(f => { const l = ridgeLine(poly, opt.ridge, f); return l ? [(l[0][0] + l[1][0]) / 2, (l[0][1] + l[1][1]) / 2] : null; }).filter(Boolean) : null;
     const rl0 = opt.land ? null : ridgeLine(poly, opt.ridge, opt.ridgeF), rp = rl0 ? [(rl0[0][0] + rl0[1][0]) / 2, (rl0[0][1] + rl0[1][1]) / 2] : null;
     const tryOne = (fdeg) => {
-      const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), P = inset(simplifyPoly(R, 0.15), edge);
-      if (P.length < 3) return { modules: [], inner: [], deg, port: 0, half: 0 };
+      const deg = fdeg + 90, a = -deg * RAD, R = poly.map(p => rot(p, a)), Ps = insetParts(simplifyPoly(R, 0.15), edge);
+      if (!Ps.length) return { modules: [], inner: [], deg, port: 0, half: 0 };
+      const outs = Ps.map(P => onePart(P, R, a, deg));
+      if (outs.length === 1) return outs[0];
+      // 이격선 안쪽이 여러 조각으로 나뉜 땅: 조각마다 배치해서 합침
+      const big = outs[0];
+      return Object.assign({}, big, { inner: big.inner, inners: outs.map(o => o.inner), port: outs.reduce((x, o) => x + o.port, 0), half: outs.reduce((x, o) => x + o.half, 0),
+        groups: outs.flatMap(o => o.groups || []), shadeLines: outs.flatMap(o => o.shadeLines || []), hmax: Math.max(...outs.map(o => o.hmax || 0)), arrays: outs.reduce((x, o) => x + (o.arrays || 0), 0), modules: outs.flatMap(o => o.modules) });
+    };
+    const onePart = (P, R, a, deg) => {
       let res, alt = null;
       const slab = opt.roof === 'slab', slopeDeg = opt.slope == null || opt.slope === '' ? 13 : +opt.slope;
       // 앞(남쪽) 건물 모듈의 25° 그림자: 그 묶음 뒤끝 높이에서 내린 선 (처마 높이가 같다고 봄)
@@ -2403,7 +2445,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       g.fillStyle = '#f4f4f6'; path(xy, true); g.fill(); g.strokeStyle = '#000'; g.lineWidth = 3; g.stroke();
       const rls = ridgeLinesOf(r, xy), rl = rls[0];
       if (rl) { g.setLineDash([24, 10]); g.strokeStyle = '#0090b0'; g.lineWidth = 2; path(rl, false); g.stroke(); g.setLineDash([]); }
-      if (r.result.inner && r.result.inner.length) { g.setLineDash([12, 8]); g.strokeStyle = '#888'; g.lineWidth = 1.5; path(r.result.inner, true); g.stroke(); g.setLineDash([]); }
+      (r.result.inners || [r.result.inner]).forEach(q => { if (q && q.length) { g.setLineDash([12, 8]); g.strokeStyle = '#888'; g.lineWidth = 1.5; path(q, true); g.stroke(); g.setLineDash([]); } });
       g.lineWidth = Math.max(1, Math.min(2, s * 0.03));
       for (const m of r.result.live || r.result.modules) { g.fillStyle = m.half ? 'rgba(0,170,220,.12)' : 'rgba(255,61,245,.10)'; g.strokeStyle = m.half ? '#0090c0' : '#e000e0'; path(m.pts, true); g.fill(); g.stroke(); }
       // 지붕 이름표
