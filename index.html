@@ -107,12 +107,15 @@ h1{letter-spacing:-.01em!important}
 
 .mchkSum{font-weight:700;margin-bottom:2px}.mchkHd{font-weight:700;color:#c01818;margin-top:6px}
 .mchk{margin:2px 0 4px;padding-left:16px;font-size:12px}.mchk li{cursor:pointer;margin:1px 0}.mchk li:hover{text-decoration:underline}.mchk li.mw{color:#7a4a00}
+
+.whyRow{font-size:12px;line-height:1.45;padding:3px 7px;border-radius:7px;margin:2px 0}.whyRow.bad{background:#ffecec;color:#b01010}.whyRow.warn{background:#fff4dc;color:#8a5200}.whyRow.note{color:#555;padding:1px 7px}
+.mchk .why{list-style:none;padding-left:4px;margin:1px 0 4px}.mchk .why li{color:#b01010;font-size:11.5px}.mchk .why li.w{color:#8a5200}
 </style>
 </head>
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:44</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:58</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1481,11 +1484,13 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   async function showRegs(lat, lng, addr, ring) {
     const box = $('regBox'); if (!box) return;
     box.hidden = false; box.innerHTML = '<div class="hint">용도지역·조례를 찾는 중…</div>';
-    const regs = await regsAt(lat, lng).catch(() => []);
+    const [regs, luN] = await Promise.all([regsAt(lat, lng).catch(() => []), landUseNames(curPnu)]);
     const hardR = regs.filter(r => HARD.test(r.n)), jm = jimokHard(curJimok), orow = ordtFind(addr);
+    const LJ = judgeLand((luN || []).concat(regs.map(r => r.n)), curJimok);   // 이유 문장 (필지 토지이용계획 + 지도 레이어)
     drawRestrict(hardR, jm);
     legState = {}; mapLegend({ orow, hardR, jm, busy: true });
-    let html = '<div class="regSum">' + (hardR.length || jm ? hardR.map(r => `<span class="chip" style="background:#f1e6ff;color:#6a1fc9;border-color:#c9a4ff">⚠ ${esc(r.n)}</span>`).join('') + (jm ? `<span class="chip" style="background:#fff0e0;color:#c05a00;border-color:#ffc58a">⚠ 임야는 태양광 설치에 적합하지 않은 지목입니다</span>` : '') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
+    let html = '<div class="regSum">' + (LJ.bad.length || LJ.warn.length ? LJ.bad.map(t => `<div class="whyRow bad">✕ ${esc(t)}</div>`).join('') + LJ.warn.map(t => `<div class="whyRow warn">! ${esc(t)}</div>`).join('') : '<span class="chip" style="background:#e8f7ee;color:#12803c;border-color:#a7dcb6">✓ 설치 제한 지역 표시 없음</span>')
+      + LJ.note.map(t => `<div class="whyRow note">· ${esc(t)}</div>`).join('')
       + (orow ? `<span class="chip">${esc(String(orow.law || '').replace(/\s.*$/, ''))}</span>` : '') + '</div>';
     html += '<div class="hint">결과는 지도 왼쪽 아래에 표시됩니다 · 정확하지 않을 수 있으니 관할 시·군청에 문의하세요</div>';
     html += '<details class="regMore"><summary>땅 규제 · 조례 · 주변 거리 자세히 보기</summary>';
@@ -1513,7 +1518,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       lawOk = false;
       ob.innerHTML = '<div class="hint">조례를 불러오지 못했습니다. 국가법령정보 API는 <b>회사 인터넷(등록한 IP)</b>에서만 됩니다.</div>';
     }
-    const why0 = [...hardR.map(r => r.n), jm ? '임야는 태양광 설치에 적합하지 않은 지목입니다' : ''].filter(Boolean);
+    const why0 = LJ.bad.map(t => t.split(':')[0]), warn0 = LJ.warn.map(t => t.split(':')[0]).join(' · ');
     if (!ring) { mapLegend({ busy: false }); site = { bad: why0.length > 0, why: why0 }; applySite(true); return; }
     const rules = orow ? ordtRules(orow) : parseRules(allArts), R = Math.max(500, ...rules.map(r => r.kind === 'house' ? r.d : 0));
     try {
@@ -1525,7 +1530,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const why = hb ? [...why0, `${hb.d}m 안 주택 ${hb.n}호 이상`] : why0;
       // 주택으로 확인된 건 모자라도, 집 크기 용도 미상 건물까지 치면 넘는 경우 → 노란색 '확인 필요'
       const hc = !why.length && rules.filter(r => r.kind === 'house' && !r.over && r.src !== '법참고' && (r.area === 'all' || (r.area === 'dong') === n.isDong)).find(r => cnt(n.houses, r.d) + cnt(n.unknown.filter(x => x.hs), r.d) >= r.n);
-      const check = hc ? `${hc.d}m 안 주택 확인 필요 (용도 미상 ${cnt(n.unknown.filter(x => x.hs), hc.d)}동)` : '';
+      const check = hc ? `${hc.d}m 안 주택 확인 필요 (용도 미상 ${cnt(n.unknown.filter(x => x.hs), hc.d)}동)` : !why.length && warn0 ? warn0 + ' 확인 필요' : '';
       site = { bad: why.length > 0, why, check, n, rules }; applySite(true);
       $('nearShow').addEventListener('change', e => { if (siteMode !== 'roof') drawNear(n, e.target.checked, rules); });
     } catch (e) { const nb = $('nearBox'); if (nb) nb.innerHTML = '<div class="hint">주변 건물·도로를 불러오지 못했습니다.</div>'; mapLegend({ busy: false }); site = { bad: why0.length > 0, why: why0 }; applySite(true); }
@@ -1549,7 +1554,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const P = G.makeProj(parcelLL[0][0], parcelLL[0][1]), m2 = Math.abs(G.area(parcelLL.map(([a, b]) => P.toXY(a, b))));
       const pr = f.properties || {};
       const jimok = ((String(pr.jibun || '').trim().match(/([가-힣]+)\s*$/) || [])[1] || '').replace(/^산$/, '');
-      curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok; curAddr = shortAddr(pr.addr);
+      curJibun = String(pr.addr || '').trim().split(/\s+/).slice(-2).join(' '); curJimok = jimok; curAddr = shortAddr(pr.addr); curPnu = pr.pnu || '';
       { const t = $('title'); if (t && curAddr && (!t.value.trim() || t.dataset.auto === t.value)) { t.value = curAddr; t.dataset.auto = curAddr; } }
       site = null; siteMode = ''; parcelVerdict(null, []);
       $('parcelInfo').innerHTML = `<b>${esc(pr.addr || '')}</b>${jimok ? ' · 지목 <b>' + esc(jimokName(jimok)) + '</b>' : ''}<br>면적 약 ${Math.round(m2).toLocaleString('ko-KR')}㎡ (${Math.round(m2 / 3.3058).toLocaleString('ko-KR')}평) <small>· 지적도 기준 근사값</small>`
@@ -1802,6 +1807,44 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       return { ll, gaps, jbs: jbs.length ? jbs : [list[0].jb], m2: Math.abs(G.area(p[0])) };
     }).sort((a, b) => b.m2 - a.m2);
   }
+  // ---------- 토지이용계획 (필지 단위, 국가공간정보 NED) + 설치 어려운 이유 ----------
+  async function landUseNames(pnu) {
+    if (!pnu || !VWORLD_KEY) return null;
+    try {
+      const d = await jsonp('https://api.vworld.kr/ned/data/getLandUseAttr?pnu=' + pnu + '&format=json&numOfRows=100&pageNo=1&key=' + VWORLD_KEY + '&domain=' + encodeURIComponent(location.origin));
+      const f = d && d.landUses && d.landUses.field; if (!f) return null;
+      return [...new Set((Array.isArray(f) ? f : [f]).filter(x => String(x.cnflcAt) !== '3').map(x => String(x.prposAreaDstrcCodeNm || '').trim()).filter(Boolean))];   // 3 = 접합(옆에 붙음)은 뺌
+    } catch (e) { return null; }
+  }
+  // [이름, 어려움(bad)/확인(warn), 이유]
+  const LU_RULES = [
+    [/^(임업용산지|공익용산지)$/, 'bad', n => `${n}(보전산지): 산지관리법상 보전산지는 국방·공용시설 등 예외 말고는 산지전용이 금지돼 태양광을 설치할 수 없습니다`],
+    [/^보전산지$/, 'bad', () => '보전산지: 산지관리법상 국방·공용시설 등 예외 말고는 산지전용이 금지돼 태양광을 설치할 수 없습니다'],
+    [/^준보전산지$/, 'warn', () => '준보전산지: 산지일시사용허가를 받아야 합니다 (평균경사도·입목축적·표고 기준 확인)'],
+    [/농업진흥구역/, 'bad', () => '농업진흥구역: 농지법상 태양광을 위한 농지전용이 원칙적으로 금지됩니다 (건물 지붕·염해농지 등 예외)'],
+    [/농업보호구역/, 'warn', () => '농업보호구역: 농지전용 허가가 필요하고 지자체마다 제한이 다릅니다'],
+    [/개발제한구역/, 'bad', () => '개발제한구역: 개발제한구역법상 행위가 제한돼 일반 태양광 사업은 허가가 나지 않습니다 (주민·공공 사업 등 예외만)'],
+    [/자연환경보전지역/, 'bad', () => '자연환경보전지역: 국토계획법상 가장 엄격한 용도지역이라 발전시설 개발행위가 사실상 어렵습니다'],
+    [/보전녹지/, 'bad', () => '보전녹지지역: 도시지역 녹지 중 가장 엄격해 발전시설 개발행위가 사실상 어렵습니다'],
+    [/상수원보호구역/, 'bad', () => '상수원보호구역: 수도법상 건축·공작물 설치가 제한됩니다'],
+    [/역사문화환경보존지역|문화유산|국가유산|문화재/, 'bad', () => '문화유산 보존지역: 문화유산법상 현상변경 허가가 필요하고 대부분 제한됩니다'],
+    [/백두대간/, 'bad', () => '백두대간보호지역: 백두대간법상 개발행위가 금지·제한됩니다'],
+    [/생태.?경관보전지역|습지보호지역|야생생물보호구역/, 'bad', n => `${n}: 자연환경 보전 법령상 개발행위가 제한됩니다`],
+    [/산림보호구역/, 'warn', () => '산림보호구역: 산림보호법상 행위 제한, 산림청 협의 필요'],
+    [/영농여건불리농지/, 'note', () => '영농여건불리농지: 농지전용 허가를 받기 비교적 쉬운 농지입니다 (지자체 확인)'],
+    [/^보전관리지역$/, 'note', () => '보전관리지역: 개발행위허가 필요 (5,000㎡ 이상이면 소규모환경영향평가)'],
+    [/^농림지역$/, 'note', () => '농림지역: 개발행위허가 필요 (7,500㎡ 이상이면 소규모환경영향평가)'],
+  ];
+  function judgeLand(names, jimok) {
+    const bad = [], warn = [], note = [], seen = new Set();
+    if (jimokHard(jimok)) bad.push('지목 임야: 산지 태양광은 산지전용·일시사용 기준이 까다로워 설치에 적합하지 않은 지목입니다');
+    const N = names || [], hasBoj = N.some(n => /^(임업용산지|공익용산지)$/.test(n));
+    for (const n of N) for (const [re, k, f] of LU_RULES) if (re.test(n)) {
+      if (n === '보전산지' && hasBoj) break;   // 임업용/공익용이 있으면 그쪽으로 한 번만
+      const t = f(n); if (!seen.has(t)) { seen.add(t); (k === 'bad' ? bad : k === 'warn' ? warn : note).push(t); } break;
+    }
+    return { bad, warn, note };
+  }
   // 여러 지번 판정: 지번마다 ① 지목 임야 ② 개발행위 제한 지역(용도지역·구역) ③ 조례 주택 이격 → 걸리는 지번과 이유를 따로 보여 줌
   const innerPt = ll => {
     const c = ll.reduce((a, q) => [a[0] + q[0] / ll.length, a[1] + q[1] / ll.length], [0, 0]); if (inPoly(ll, c[0], c[1])) return c;
@@ -1832,10 +1875,10 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const one = async x => {
       const bad = [], warn = [];
       if (roadLike(x)) { x.chk = { bad, warn, road: true }; done++; return; }
-      if (jimokHard(x.jimok)) bad.push('임야 (지목 임 · 태양광 부적합)');
-      const ip = innerPt(x.ll), regs = await regsAt(ip[0], ip[1]).catch(() => []);
-      regs.filter(r => HARD.test(r.n)).forEach(r => bad.push(r.n + ' (개발행위 제한)'));
-      regs.filter(r => !HARD.test(r.n) && RED.test(r.n)).forEach(r => warn.push(r.n + ' (개발행위 허가 확인)'));
+      let names = await landUseNames(x.pr.pnu);
+      if (!names) { const ip = innerPt(x.ll); names = (await regsAt(ip[0], ip[1]).catch(() => [])).map(r => r.n); }   // 토지이용계획을 못 받으면 지도 레이어(한 점)로
+      const J = judgeLand(names, x.jimok); bad.push(...J.bad); warn.push(...J.warn); x.note = J.note;
+      // 보전관리지역·농림지역 등은 허가를 받으면 설치할 수 있어서, 땅 하나 눌렀을 때 판정과 똑같이 색에는 넣지 않음
       if (!bldErr && hr.length) {
         const site = x.ll.map(([a, b]) => P.toXY(a, b)), sb = [Math.min(...site.map(p => p[0])), Math.min(...site.map(p => p[1])), Math.max(...site.map(p => p[0])), Math.max(...site.map(p => p[1]))];
         const ds = blds.filter(b => b.bb[0] <= sb[2] + R && b.bb[2] >= sb[0] - R && b.bb[1] <= sb[3] + R && b.bb[3] >= sb[1] - R && !xyIn(site, b.c))
@@ -1857,7 +1900,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const td = document.querySelector(`.mv[data-vi="${i}"]`); if (td) { td.textContent = x.chk.road ? '도로 등' : x.chk.bad.length ? '✕ 어려움' : x.chk.warn.length ? '! 확인' : '✓'; td.style.color = c === '#ffb020' ? '#b56a00' : c; }
     });
     const B = items.filter(x => x.chk.bad.length), W = items.filter(x => !x.chk.bad.length && x.chk.warn.length), OK = items.filter(x => !x.chk.road && !x.chk.bad.length && !x.chk.warn.length), RD = items.length - B.length - W.length - OK.length;
-    const li = (x, cls) => `<li class="${cls}" data-mj="${items.indexOf(x)}"><b>${esc(x.jb)}</b> ${esc(jimokName(x.jimok))} · ${(cls === 'mb' ? x.chk.bad.concat(x.chk.warn) : x.chk.warn).map(esc).join(' · ')}</li>`;
+    const li = (x, cls) => `<li class="${cls}" data-mj="${items.indexOf(x)}"><b>${esc(x.jb)}</b> ${esc(jimokName(x.jimok))}<ul class="why">${(cls === 'mb' ? x.chk.bad.map(t => `<li>✕ ${esc(t)}</li>`).concat(x.chk.warn.map(t => `<li class="w">! ${esc(t)}</li>`)) : x.chk.warn.map(t => `<li class="w">! ${esc(t)}</li>`)).join('')}</ul></li>`;
     const b = box(); if (!b) return;
     b.className = '';
     b.innerHTML = `<div class="mchkSum"><span style="color:#c01818">✕ 설치 어려움 ${B.length}</span> · <span style="color:#b56a00">! 확인 필요 ${W.length}</span> · <span style="color:#12803c">✓ 가능해 보임 ${OK.length}</span>${RD ? ` · 도로·하천 등 ${RD}` : ''}</div>`
@@ -2046,7 +2089,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   }
 
   // ---------- 지붕 ----------
-  let curJibun = '', curJimok = '', curAddr = '';
+  let curJibun = '', curJimok = '', curAddr = '', curPnu = '';
   // '충청북도 진천군 …' → '충북 진천군 …' (도곽·파일 이름용)
   const SIDO = { '서울특별시': '서울', '부산광역시': '부산', '대구광역시': '대구', '인천광역시': '인천', '광주광역시': '광주', '대전광역시': '대전', '울산광역시': '울산', '세종특별자치시': '세종', '경기도': '경기', '강원도': '강원', '강원특별자치도': '강원', '충청북도': '충북', '충청남도': '충남', '전라북도': '전북', '전북특별자치도': '전북', '전라남도': '전남', '경상북도': '경북', '경상남도': '경남', '제주특별자치도': '제주' };
   function shortAddr(a) { const w = String(a || '').trim().split(/\s+/); if (!w[0]) return ''; w[0] = SIDO[w[0]] || w[0]; return w.join(' '); }
