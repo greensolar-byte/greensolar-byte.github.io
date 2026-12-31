@@ -112,7 +112,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:35</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:44</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1441,12 +1441,14 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       const near = (A, B) => { const a = xy(A), b = xy(B); let m = Infinity; for (const p of a) for (const q of b) { m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1])); if (m <= 100) return true; } return false; };
       const set = rs.slice(); let grow = true;
       while (grow) { grow = false; for (const r of roofs) if (!set.includes(r) && set.some(o => near(o, r))) { set.push(r); grow = true; } }
-      if (set.length > rs.length) {
-        const jb = r => String(r.jibun || '').replace(/\s*외\s*\d+필지$/, '').trim();
-        const extra = [...new Set(set.filter(r => !rs.includes(r)).map(jb).filter(j => j && !rs.some(o => jb(o) === j)))];
-        rs = set; if (extra.length && title) title = title + ` 외 ${extra.length}필지`;
-      }
+      rs = set;
     }
+    // 제목: 대표 필지(지금 찾은 땅, 없으면 첫 배치) + 나머지는 '외 n필지'
+    const lots = []; const add = (pre, no) => { pre = String(pre || '').trim(); no = String(no || '').trim(); if (no && !lots.some(l => l.pre === pre && l.no === no)) lots.push({ pre, no }); };
+    const split = a => { const w = String(a || '').trim().split(/\s+/); return /^(산\s*)?\d/.test(w[w.length - 1] || '') ? [w.slice(0, -1).join(' '), w[w.length - 1]] : [w.join(' '), '']; };
+    if (title && rs.some(onParcel)) { const [p0, n0] = split(title); add(p0, n0); }
+    rs.forEach(r => { if (r.jibuns && r.jibuns.length) r.jibuns.forEach(j => add(r.addr, j)); else { const [p1, n1] = split(r.addr); add(p1, n1); } });
+    if (lots.length) title = (lots[0].pre ? lots[0].pre + ' ' : '') + lots[0].no + (lots.length > 1 ? ` 외 ${lots.length - 1}필지` : '');
     const ex = excls.filter(e => e.ll.some(([a, b]) => rs.some(r => inPoly(r.ll, a, b))) || rs.some(r => r.ll.some(([a, b]) => inPoly(e.ll, a, b))));
     return { rs, ex, title: (title || $('title').value || $('addr').value || '현장').trim() };
   }
@@ -2512,7 +2514,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     const n = roofs.reduce((a, r) => a + r.count, 0);
     const info = Object.assign({ modules: n, kw: Math.round(n * KW * 100) / 100, watt: G.MOD.watt }, state(), { site: roofs.length && roofs.every(r => r.land) ? '토지' : '건물' });
     const bytes = pdfFromJpeg(jpg, c.width, c.height, info);
-    const name = ('배치도_' + (expTitle || $('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + info.kw + 'kW.pdf');
+    const name = layoutName(n, 'pdf');
     return { bytes, name, info };
   }
   // 햇살제안서에서 열었으면: 만든 배치도를 그 창으로 바로 보냄
@@ -2599,6 +2601,11 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
       g.putImageData(im, 0, 0);
     } catch (e) {}
     return (sat.hq = src);
+  }
+  // 배치도 파일 이름: '경북 예천군 호명읍 내신리 90_154.7kW' 형식
+  function layoutName(n, ext) {
+    const base = (expTitle || $('title').value || $('addr').value || '현장').replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, ' ').trim() || '현장';
+    return base + '_' + (Math.round(n * KW * 100) / 100) + 'kW.' + ext;
   }
   function sheetTexts() {
     const n = roofs.reduce((a, r) => a + r.count, 0);
@@ -2780,7 +2787,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     if (!$('drawer').value.trim()) { const v = prompt('작성자 이름을 넣어 주세요 (도곽 Name 칸에 들어갑니다)', ''); if (v == null) return; $('drawer').value = v.trim(); }
     const n = roofs.reduce((a, r) => a + r.count, 0); $('saveMsg').textContent = '도면을 만드는 중… (위성사진을 받는 데 몇 초 걸립니다)';
     try { localStorage.setItem('gsDrawer', $('drawer').value.trim()); } catch (e) {}
-    const name = '배치도_' + (expTitle || $('title').value || $('addr').value || '현장').trim().replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_') + '_' + fmtKW(n) + 'kW.dxf';
+    const name = layoutName(n, 'dxf');
     const url = URL.createObjectURL(new Blob([await makeDxf()], { type: 'application/dxf' }));
     const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
     $('saveMsg').textContent = '저장했습니다: ' + name;
