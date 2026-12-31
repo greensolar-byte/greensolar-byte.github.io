@@ -112,7 +112,7 @@ h1{letter-spacing:-.01em!important}
 <body>
 <header>
   <img id="logo" alt="GREEN SOLAR">
-  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:26</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
+  <div><h1>그린솔라 햇빛지도 <small style="font-size:12px;font-weight:500;color:var(--mute)">버전 12.31 10:29</small></h1><p>지번 찾기 → 지붕 그리기 → 그림 저장</p></div>
 </header>
 <div class="wrap">
   <div id="mapBox">
@@ -1393,6 +1393,18 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
     let rs = roofs.filter(onParcel), title = curAddr;
     if (!rs.length) { const c = roofs.find(r => r.id === cur) || roofs[roofs.length - 1]; if (c) { rs = roofs.filter(r => (r.addr || r.jibun) === (c.addr || c.jibun)); title = c.addr || c.jibun || ''; } }
     if (!rs.length) rs = roofs;
+    // 바로 옆(100m 안)에 이어 놓은 배치도 같은 현장으로 같이 출력 (예: 23 + 23-2) · 멀리 떨어진 다른 현장은 빼서 위성사진이 너무 멀리서 찍히지 않게
+    if (rs.length < roofs.length) {
+      const P = G.makeProj(rs[0].ll[0][0], rs[0].ll[0][1]), xy = r => r.ll.map(([a, b]) => P.toXY(a, b));
+      const near = (A, B) => { const a = xy(A), b = xy(B); let m = Infinity; for (const p of a) for (const q of b) { m = Math.min(m, Math.hypot(p[0] - q[0], p[1] - q[1])); if (m <= 100) return true; } return false; };
+      const set = rs.slice(); let grow = true;
+      while (grow) { grow = false; for (const r of roofs) if (!set.includes(r) && set.some(o => near(o, r))) { set.push(r); grow = true; } }
+      if (set.length > rs.length) {
+        const jb = r => String(r.jibun || '').replace(/\s*외\s*\d+필지$/, '').trim();
+        const extra = [...new Set(set.filter(r => !rs.includes(r)).map(jb).filter(j => j && !rs.some(o => jb(o) === j)))];
+        rs = set; if (extra.length && title) title = title + ` 외 ${extra.length}필지`;
+      }
+    }
     const ex = excls.filter(e => e.ll.some(([a, b]) => rs.some(r => inPoly(r.ll, a, b))) || rs.some(r => r.ll.some(([a, b]) => inPoly(e.ll, a, b))));
     return { rs, ex, title: (title || $('title').value || $('addr').value || '현장').trim() };
   }
@@ -2366,7 +2378,7 @@ const LOGO = 'iVBORw0KGgoAAAANSUhEUgAAAOsAAACPCAIAAACUDbvOAAAACXBIWXMAAAsSAAALEg
   try { setTimeout(() => { const sp = localStorage.getItem('gsShrink'); if (sp != null && $('shrinkPct')) $('shrinkPct').value = sp; $('shrinkPct') && $('shrinkPct').addEventListener('change', () => { try { localStorage.setItem('gsShrink', $('shrinkPct').value); } catch (e) {} }); }, 0); } catch (e) {}
   try { setTimeout(() => { const d = localStorage.getItem('gsDrawer'); if (d && $('drawer')) $('drawer').value = d; }, 0); } catch (e) {}
   function restore() { try { const s = JSON.parse(localStorage.getItem(STORE)); if (s) load(s); else renderList(); } catch (e) { renderList(); } }
-  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state, aiClick: (lat, lng) => aiClick(new K.LatLng(lat, lng)), aiMsg: () => $('aiBusy').textContent, setParcel: ll => { parcelLL = ll; }, merge: l => mergeParcels(l) };
+  window.__layoutTest = { toggleSrc: (k, ll) => toggleSrc(k, ll), addRoof: (ll, o) => { addRoof(Object.assign({ ll, rows: 'auto', orient: 'building', edge: 0.5, pitch: '' }, o || {})); }, roofs: () => roofs, state, aiClick: (lat, lng) => aiClick(new K.LatLng(lat, lng)), aiMsg: () => $('aiBusy').textContent, setParcel: ll => { parcelLL = ll; }, merge: l => mergeParcels(l), exportSet: () => { const X = exportSet(); return { n: X.rs.length, title: X.title }; } };
 
   // ---------- 배치도 그림 ----------
   function drawSheet() {
